@@ -2,6 +2,7 @@ package com.aikido.antrenamente
 
 import com.aikido.antrenamente.data.Backup
 import com.aikido.antrenamente.data.BackupCodec
+import com.aikido.antrenamente.domain.CalendarEvent
 import com.aikido.antrenamente.domain.Entry
 import com.aikido.antrenamente.domain.Kind
 import com.aikido.antrenamente.domain.Question
@@ -218,6 +219,49 @@ class ScheduleTest {
 
         val upcoming = Schedule.upcomingEvents(entries, feb.atDay(1))
         assertTrue(upcoming.none { it.kind == Kind.VACATION })
+    }
+
+    private fun event(title: String, from: String, to: String, day: LocalDate = mon) =
+        CalendarEvent(title, day.atTime(LocalTime.parse(from)), day.atTime(LocalTime.parse(to)))
+
+    @Test
+    fun onlyEventsOverlappingTheTrainingHourConflict() {
+        val events = listOf(
+            event("Înainte", "18:00", "20:00"), // ends exactly when training starts
+            event("Ședință", "19:30", "20:30"),
+            event("Cină", "20:45", "22:00"),
+            event("După", "21:00", "22:00"), // starts exactly when training ends
+        )
+        assertEquals(listOf("Ședință", "Cină"), Schedule.conflicts(events, mon).map { it.title })
+    }
+
+    @Test
+    fun eventCoveringTheWholeTrainingConflicts() {
+        assertEquals(1, Schedule.conflicts(listOf(event("Concert", "19:00", "23:00")), mon).size)
+    }
+
+    @Test
+    fun calendarIsCheckedOnlyOnPlainUnansweredTrainingDays() {
+        assertTrue(Schedule.checksCalendar(emptyList(), mon))
+        assertFalse(Schedule.checksCalendar(emptyList(), sat))
+        assertFalse(Schedule.checksCalendar(listOf(answered(mon)), mon))
+        assertFalse(Schedule.checksCalendar(listOf(Entry(mon, Kind.VACATION, Status.NOT_HELD, "Vacanță")), mon))
+        assertFalse(Schedule.checksCalendar(listOf(Entry(mon, Kind.STAGE, null, "Stagiu")), mon))
+    }
+
+    @Test
+    fun conflictQuestionWording() {
+        val meeting = event("Ședință", "19:30", "20:30")
+        assertEquals(
+            "Ai „Ședință” la 19:30. Mai mergi la antrenament azi?",
+            Schedule.conflictQuestion(listOf(meeting), mon),
+        )
+        assertEquals(
+            "Ai „Ședință” la 19:30 și încă 2 evenimente. Mai mergi la antrenament azi?",
+            Schedule.conflictQuestion(listOf(meeting, meeting, meeting), mon),
+        )
+        val trip = CalendarEvent("Deplasare", sun.atTime(10, 0), mon.atTime(23, 0))
+        assertEquals("Ai „Deplasare”. Mai mergi la antrenament azi?", Schedule.conflictQuestion(listOf(trip), mon))
     }
 
     @Test

@@ -13,6 +13,7 @@ Built with the help of AI (Claude), from the author's requirements.
 - **It accounts for stages and exams**, which can fall on any day, not just the usual training days.
 - **It stays quiet while you're on vacation.** Mark a date range once, and you won't be asked about any of those days — not even later. Questions pick back up on the next training day after it.
 - **It shows a colour-coded calendar**: green for attended, red for missed, grey for "not held", gold for exams, and blue for vacation.
+- **It checks your calendar**, if you want: when another event clashes with training, it asks an hour before whether you're still going.
 - **It calculates statistics** per month and per year: how many trainings you attended out of how many were scheduled, past and upcoming.
 - **It backs itself up**, once a week, to a file you choose, for example on Google Drive.
 
@@ -36,6 +37,15 @@ Android can delay the notification by up to an hour, because of the phone's batt
 ### Stages and exams
 
 From the home screen or the calendar, you can add a stage or an exam on a single day or a range of days, with a name you choose (for example "Perpelici seminar"). These days get asked about the same way as regular training, even though they aren't a usual training day.
+
+### Calendar events
+
+Optionally, from Settings, you can turn on the **calendar check**. At 19:00 on training days, the app looks at the phone's calendar (Google Calendar included) for events between 20:00 and 21:00. If it finds one, it asks "You have «Meeting» at 19:30. Are you still going to training today?":
+
+- **Not going** — the day is marked as missed right away and you won't be asked about it again.
+- **Going** — nothing changes; after training you get the usual question.
+
+All-day, cancelled and declined events are ignored. The calendar is only read, on the phone; nothing is stored or sent. Android can delay the check, and if it arrives after 20:00 it doesn't ask anything.
 
 ### Possible answers
 

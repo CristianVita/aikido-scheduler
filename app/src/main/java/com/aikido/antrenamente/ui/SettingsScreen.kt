@@ -27,8 +27,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
+import android.Manifest
 import com.aikido.antrenamente.data.AutoBackup
+import com.aikido.antrenamente.data.DeviceCalendar
 import com.aikido.antrenamente.data.Store
+import com.aikido.antrenamente.domain.Schedule
 import com.aikido.antrenamente.domain.formatDay
 import com.aikido.antrenamente.reminder.Reminders
 import java.time.LocalTime
@@ -51,6 +54,23 @@ fun SettingsScreen(store: Store, modifier: Modifier = Modifier) {
                 }
             }.isSuccess
             Toast.makeText(context, if (saved) "Copia a fost salvată" else "Salvarea a eșuat", Toast.LENGTH_SHORT).show()
+        }
+    }
+    var calendarCheck by remember {
+        mutableStateOf(store.calendarCheck && DeviceCalendar.hasPermission(context))
+    }
+    val setCalendarCheck = { on: Boolean ->
+        store.calendarCheck = on
+        calendarCheck = on
+        Reminders.schedule(context)
+    }
+    val calendarPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            setCalendarCheck(true)
+        } else {
+            Toast.makeText(context, "Fără acces la calendar, verificarea nu poate porni", Toast.LENGTH_LONG).show()
         }
     }
     val importLauncher = rememberLauncherForActivityResult(
@@ -103,6 +123,23 @@ fun SettingsScreen(store: Store, modifier: Modifier = Modifier) {
                 ).show()
             },
         ) { Text("Ora: $reminderTime") }
+
+        Text("Evenimente din calendar", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "La ${Schedule.CONFLICT_CHECK_TIME}, în zilele de antrenament, aplicația se uită în calendarul " +
+                "telefonului (inclusiv Google Calendar). Dacă ai un eveniment între ${Schedule.TRAINING_START} " +
+                "și ${Schedule.TRAINING_END}, te întreabă dacă mai mergi. Calendarul doar se citește, pe telefon.",
+        )
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                when {
+                    calendarCheck -> setCalendarCheck(false)
+                    DeviceCalendar.hasPermission(context) -> setCalendarCheck(true)
+                    else -> calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+                }
+            },
+        ) { Text(if (calendarCheck) "Oprește verificarea calendarului" else "Pornește verificarea calendarului") }
 
         Text("Copie automată", style = MaterialTheme.typography.titleMedium)
         if (backup.uri == null) {

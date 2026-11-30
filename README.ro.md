@@ -13,6 +13,7 @@ Scrisă cu ajutorul AI (Claude), pornind de la cerințele autorului.
 - **Ține cont de stagii și examene**, care pot cădea în orice zi, nu doar în zilele obișnuite de antrenament.
 - **Stă liniștită cât ești în vacanță.** Marchezi o dată un interval de zile și nu mai ești întrebat despre ele, nici măcar mai târziu. Întrebările reîncep la următorul antrenament de după.
 - **Arată un calendar colorat**, cu verde pentru prezență, roșu pentru absență, gri pentru „nu s-a ținut”, auriu pentru examene și albastru pentru vacanță.
+- **Se uită în calendarul tău**, dacă vrei: când ai alt eveniment în timpul antrenamentului, te întreabă cu o oră înainte dacă mai mergi.
 - **Calculează statistici** pe lună și pe an: câte antrenamente ai făcut din câte au fost programate, trecute și viitoare.
 - **Face singură o copie de siguranță**, o dată pe săptămână, într-un fișier pe care-l alegi tu, de exemplu pe Google Drive.
 
@@ -36,6 +37,15 @@ Android poate întârzia notificarea cu până la o oră, din cauza optimizăril
 ### Stagii și examene
 
 Din ecranul principal sau din calendar, poți adăuga un stagiu sau un examen pe o zi sau pe un interval de zile, cu un nume ales de tine (de exemplu „Stagiu Perpelici”). Aceste zile intră în aceeași întrebare zilnică, chiar dacă nu sunt zile obișnuite de antrenament.
+
+### Evenimente din calendar
+
+Opțional, din Setări, poți porni **verificarea calendarului**. La 19:00, în zilele de antrenament, aplicația se uită în calendarul telefonului (inclusiv Google Calendar) după evenimente între 20:00 și 21:00. Dacă găsește unul, te întreabă „Ai «Ședință» la 19:30. Mai mergi la antrenament azi?”:
+
+- **Nu merg** — ziua e marcată imediat ca absență și nu mai ești întrebat despre ea.
+- **Merg** — nu se schimbă nimic; după antrenament primești întrebarea obișnuită.
+
+Evenimentele de toată ziua, cele anulate și cele refuzate sunt ignorate. Calendarul doar se citește, pe telefon; nimic nu se salvează sau se trimite. Android poate întârzia verificarea, iar dacă ajunge după 20:00, nu mai întreabă nimic.
 
 ### Răspunsuri posibile
 

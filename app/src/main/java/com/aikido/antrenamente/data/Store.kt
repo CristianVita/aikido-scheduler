@@ -47,6 +47,11 @@ class Store private constructor(private val context: Context) :
         get() = meta(KEY_REMINDER_TIME)?.let(LocalTime::parse) ?: DEFAULT_REMINDER_TIME
         set(value) = setMeta(KEY_REMINDER_TIME, value.toString())
 
+    /** Whether to look for calendar events that clash with training. Off until the user turns it on. */
+    var calendarCheck: Boolean
+        get() = meta(KEY_CALENDAR_CHECK) == "1"
+        set(value) = setMeta(KEY_CALENDAR_CHECK, if (value) "1" else "0")
+
     /** Records or clears the answer for a day. A plain training row with no answer is removed. */
     fun setStatus(date: LocalDate, status: Status?) {
         val current = entry(date)
@@ -234,6 +239,7 @@ class Store private constructor(private val context: Context) :
         private const val KEY_BACKUP_URI = "backup_uri"
         private const val KEY_BACKUP_LAST = "backup_last"
         private const val KEY_BACKUP_FAILED = "backup_failed"
+        private const val KEY_CALENDAR_CHECK = "calendar_check"
         private val DEFAULT_REMINDER_TIME: LocalTime = LocalTime.of(21, 0)
 
         @Volatile

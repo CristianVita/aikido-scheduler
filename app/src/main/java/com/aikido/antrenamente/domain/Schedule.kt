@@ -27,6 +27,9 @@ data class Question(val date: LocalDate, val kind: Kind, val title: String?) {
     }
 }
 
+/** A timed event from the phone's calendar. */
+data class CalendarEvent(val title: String, val start: LocalDateTime, val end: LocalDateTime)
+
 /**
  * [scheduled] counts every session in the period, past and future, so the user sees how many they
  * attended out of all of them. [percent] only uses answered days, so it stays fair mid-month.
@@ -45,6 +48,7 @@ fun trainingCount(n: Int): String = when {
 
 private val RO = Locale.forLanguageTag("ro")
 private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEEE, d MMMM", RO)
+private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 private val MONTH_FORMAT = DateTimeFormatter.ofPattern("LLLL yyyy", RO)
 private val MONTH_NAME_FORMAT = DateTimeFormatter.ofPattern("LLLL", RO)
 
@@ -53,9 +57,40 @@ fun formatMonth(date: LocalDate): String = MONTH_FORMAT.format(date).replaceFirs
 fun formatMonthName(date: LocalDate): String = MONTH_NAME_FORMAT.format(date).replaceFirstChar { it.uppercase(RO) }
 
 object Schedule {
+    val TRAINING_START: LocalTime = LocalTime.of(20, 0)
+    val TRAINING_END: LocalTime = LocalTime.of(21, 0)
+
+    /** The calendar is checked one hour before training starts. */
+    val CONFLICT_CHECK_TIME: LocalTime = TRAINING_START.minusHours(1)
+
     fun isTrainingDay(date: LocalDate): Boolean = when (date.dayOfWeek) {
         DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY -> true
         else -> false
+    }
+
+    /**
+     * Only a plain training day with nothing recorded yet is checked: a vacation, an answer or a
+     * stage/exam (whose hours aren't known) all skip it.
+     */
+    fun checksCalendar(entries: List<Entry>, day: LocalDate): Boolean =
+        isTrainingDay(day) && entries.none { it.date == day }
+
+    /** Events that overlap [day]'s training, earliest first. */
+    fun conflicts(events: List<CalendarEvent>, day: LocalDate): List<CalendarEvent> {
+        val start = day.atTime(TRAINING_START)
+        val end = day.atTime(TRAINING_END)
+        return events.filter { it.start.isBefore(end) && it.end.isAfter(start) }.sortedBy { it.start }
+    }
+
+    fun conflictQuestion(conflicts: List<CalendarEvent>, day: LocalDate): String {
+        val first = conflicts.first()
+        val time = if (first.start.toLocalDate() == day) " la ${TIME_FORMAT.format(first.start)}" else ""
+        val others = when (val n = conflicts.size - 1) {
+            0 -> ""
+            1 -> " și încă un eveniment"
+            else -> " și încă $n evenimente"
+        }
+        return "Ai „${first.title}”$time$others. Mai mergi la antrenament azi?"
     }
 
     /**

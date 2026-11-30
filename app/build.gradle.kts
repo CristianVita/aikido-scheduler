@@ -15,6 +15,25 @@ android {
         versionName = "1.2"
     }
 
+    // The upload key and its passwords live in ~/.gradle/gradle.properties, never in the repo.
+    signingConfigs {
+        create("upload") {
+            val storePath = providers.gradleProperty("AIKIDO_UPLOAD_STORE_FILE").orNull
+            if (storePath != null) {
+                storeFile = file(storePath)
+                storePassword = providers.gradleProperty("AIKIDO_UPLOAD_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("AIKIDO_UPLOAD_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("AIKIDO_UPLOAD_KEY_PASSWORD").get()
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("upload")
+        }
+    }
+
     buildFeatures {
         compose = true
     }

@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.aikido.antrenamente.MainActivity
 import com.aikido.antrenamente.R
+import com.aikido.antrenamente.data.DeviceCalendar
 import com.aikido.antrenamente.data.Store
 import com.aikido.antrenamente.domain.Question
 import com.aikido.antrenamente.domain.Schedule
@@ -26,9 +27,12 @@ object Reminders {
     private const val EXTRA_DATE = "date"
     private const val EXTRA_STATUS = "status"
     internal const val EXTRA_REFRESH = "refresh"
+    internal const val EXTRA_CONFLICT = "conflict"
+    private const val CONFLICT_NOTIFICATION_ID = 2
 
     /** Arms the next daily check. Re-arming replaces the previous alarm. */
     fun schedule(context: Context) {
+        scheduleConflictCheck(context)
         val time = Store.get(context).reminderTime
         val now = ZonedDateTime.now(ZoneId.systemDefault())
         var next = now.with(time).withSecond(0).withNano(0)
@@ -61,6 +65,57 @@ object Reminders {
         )
     }
 
+    private fun conflictAlarm(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        2,
+        Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_CONFLICT, true),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Arms the calendar check an hour before the next training, or disarms it when turned off. */
+    private fun scheduleConflictCheck(context: Context) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (!Store.get(context).calendarCheck) {
+            alarms.cancel(conflictAlarm(context))
+            return
+        }
+        val now = ZonedDateTime.now(ZoneId.systemDefault())
+        var next = now.with(Schedule.CONFLICT_CHECK_TIME).withSecond(0).withNano(0)
+        if (!next.isAfter(now)) next = next.plusDays(1)
+        while (!Schedule.isTrainingDay(next.toLocalDate())) next = next.plusDays(1)
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), conflictAlarm(context))
+    }
+
+    /** Asks whether the user still goes to today's training when the calendar has a clashing event. */
+    internal fun checkConflicts(context: Context) {
+        val store = Store.get(context)
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        // A late alarm is useless once training has started.
+        if (!store.calendarCheck || !now.toLocalTime().isBefore(Schedule.TRAINING_START)) return
+        if (!Schedule.checksCalendar(store.entries.value, today)) return
+        val conflicts = Schedule.conflicts(DeviceCalendar.events(context, today), today)
+        if (conflicts.isEmpty()) return
+        val text = Schedule.conflictQuestion(conflicts, today)
+        notify(context, CONFLICT_NOTIFICATION_ID) {
+            setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .addAction(0, "Merg", conflictAnswer(context, today, null))
+                .addAction(0, "Nu merg", conflictAnswer(context, today, Status.ABSENT))
+        }
+    }
+
+    private fun conflictAnswer(context: Context, date: LocalDate, status: Status?): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            if (status == null) 10 else 11,
+            Intent(context, AnswerReceiver::class.java)
+                .putExtra(EXTRA_CONFLICT, true)
+                .putExtra(EXTRA_DATE, date.toString())
+                .putExtra(EXTRA_STATUS, status?.name),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
     /** Asks the oldest open question, or clears the notification when nothing is due. */
     fun showNext(context: Context) {
         val question = dueQuestions(context).firstOrNull()
@@ -76,6 +131,9 @@ object Reminders {
         val active = context.getSystemService(NotificationManager::class.java)
             .activeNotifications.any { it.id == NOTIFICATION_ID }
         if (active) showNext(context)
+        if (!Schedule.checksCalendar(Store.get(context).entries.value, LocalDate.now())) {
+            NotificationManagerCompat.from(context).cancel(CONFLICT_NOTIFICATION_ID)
+        }
     }
 
     private fun dueQuestions(context: Context): List<Question> {
@@ -84,6 +142,18 @@ object Reminders {
     }
 
     private fun post(context: Context, question: Question) {
+        val today = LocalDate.now()
+        val text = question.text(today)
+        if (question.date == today) scheduleMidnightRefresh(context)
+        notify(context, NOTIFICATION_ID) {
+            setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .addAction(0, "Am fost", answer(context, question.date, Status.PRESENT))
+                .addAction(0, "N-am fost", answer(context, question.date, Status.ABSENT))
+        }
+    }
+
+    private fun notify(context: Context, id: Int, content: NotificationCompat.Builder.() -> NotificationCompat.Builder) {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(
@@ -99,21 +169,15 @@ object Reminders {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val today = LocalDate.now()
-        val text = question.text(today)
-        if (question.date == today) scheduleMidnightRefresh(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Antrenamente Aikido")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .addAction(0, "Am fost", answer(context, question.date, Status.PRESENT))
-            .addAction(0, "N-am fost", answer(context, question.date, Status.ABSENT))
+            .content()
             .build()
         try {
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(id, notification)
         } catch (_: SecurityException) {
             // Permission revoked between the check and the call; the app still shows the question.
         }
@@ -131,7 +195,15 @@ object Reminders {
 
     internal fun handleAnswer(context: Context, intent: Intent) {
         val date = intent.getStringExtra(EXTRA_DATE)?.let(LocalDate::parse) ?: return
-        val status = intent.getStringExtra(EXTRA_STATUS)?.let(Status::valueOf) ?: return
+        val status = intent.getStringExtra(EXTRA_STATUS)?.let(Status::valueOf)
+        if (intent.getBooleanExtra(EXTRA_CONFLICT, false)) {
+            // "Merg" records nothing: the usual question still comes after training.
+            if (status != null) Store.get(context).setStatus(date, status)
+            NotificationManagerCompat.from(context).cancel(CONFLICT_NOTIFICATION_ID)
+            syncActive(context)
+            return
+        }
+        if (status == null) return
         Store.get(context).setStatus(date, status)
         showNext(context)
     }
@@ -141,6 +213,11 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.getBooleanExtra(Reminders.EXTRA_REFRESH, false)) {
             Reminders.syncActive(context)
+            return
+        }
+        if (intent.getBooleanExtra(Reminders.EXTRA_CONFLICT, false)) {
+            Reminders.checkConflicts(context)
+            Reminders.schedule(context)
             return
         }
         Reminders.showNext(context)
