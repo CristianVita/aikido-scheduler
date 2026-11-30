@@ -11,8 +11,8 @@ android {
         applicationId = "com.aikido.antrenamente"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // The upload key and its passwords live in ~/.gradle/gradle.properties, never in the repo.
