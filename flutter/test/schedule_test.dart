@@ -1,4 +1,4 @@
-// Port of the Kotlin app's ScheduleTest.kt. The two backup tests move over with the data layer.
+// Port of the Kotlin app's ScheduleTest.kt. Its two backup tests are in data_test.dart.
 import 'package:antrenamente/domain/schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
