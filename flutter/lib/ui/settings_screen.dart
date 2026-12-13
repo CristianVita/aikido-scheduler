@@ -1,16 +1,28 @@
-// Port of the Kotlin app's ui/SettingsScreen.kt. The calendar check and the automatic backup arrive
-// together with notifications, in the next stage of the port.
+// Port of the Kotlin app's ui/SettingsScreen.kt.
 import 'package:flutter/material.dart';
 
+import '../data/auto_backup.dart';
 import '../data/backup_files.dart';
 import '../data/store.dart';
 import '../domain/schedule.dart';
+import '../reminder/reminders.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Store store;
   final BackupFiles files;
 
-  const SettingsScreen({super.key, required this.store, required this.files});
+  final Reminders reminders;
+  final AutoBackup? autoBackup;
+  final Future<bool> Function()? requestCalendar;
+
+  const SettingsScreen({
+    super.key,
+    required this.store,
+    required this.files,
+    required this.reminders,
+    this.autoBackup,
+    this.requestCalendar,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -32,7 +44,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (picked == null) return;
     await widget.store.setReminderTime(LocalTime(picked.hour, picked.minute));
+    await widget.reminders.schedule();
     if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleCalendar() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final turnOn = !widget.store.calendarCheck;
+    if (turnOn && !await widget.requestCalendar!()) {
+      _say(messenger, 'Fără acces la calendar, verificarea nu poate porni');
+      return;
+    }
+    await widget.store.setCalendarCheck(turnOn);
+    await widget.reminders.schedule();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _startAutoBackup() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await widget.autoBackup!.start();
+    } catch (_) {
+      _say(messenger, 'Locul ales nu permite copii automate');
+    }
+  }
+
+  String _backupText(BackupStatus backup) {
+    final last = backup.lastSuccess;
+    if (backup.failed) {
+      return 'Ultima încercare nu a reușit. Dacă mesajul rămâne, oprește copia automată și pornește-o din nou.';
+    }
+    if (last == null) return 'Se salvează prima copie…';
+    return 'Ultima copie: ${formatDay(LocalDate.fromDateTime(last))}, ora ${formatTime(last)}';
   }
 
   Future<void> _export() async {
@@ -85,6 +128,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Întrebarea zilnică', style: text.titleMedium),
           const Text('La ora asta te întreabă despre ziua de azi și despre zilele rămase fără răspuns.'),
           button('Ora: ${widget.store.reminderTime}', _pickTime),
+          if (widget.requestCalendar != null) ...[
+            Text('Evenimente din calendar', style: text.titleMedium),
+            Text(
+              'La ${Schedule.conflictCheckTime}, în zilele de antrenament, aplicația se uită în calendarul '
+              'telefonului (inclusiv Google Calendar). Dacă ai un eveniment între ${Schedule.trainingStart} '
+              'și ${Schedule.trainingEnd}, te întreabă dacă mai mergi. Calendarul doar se citește, pe telefon.',
+            ),
+            button(
+              widget.store.calendarCheck ? 'Oprește verificarea calendarului' : 'Pornește verificarea calendarului',
+              _toggleCalendar,
+            ),
+          ],
+          if (widget.autoBackup != null) ...[
+            Text('Copie automată', style: text.titleMedium),
+            if (widget.store.backupStatus.value.uri == null) ...[
+              const Text(
+                'O dată pe săptămână, aplicația actualizează singură un fișier. '
+                'Alege Google Drive când se deschide selectorul.',
+              ),
+              button('Pornește copia automată', _startAutoBackup),
+            ] else ...[
+              Text(_backupText(widget.store.backupStatus.value)),
+              button('Oprește copia automată', widget.autoBackup!.stop),
+            ],
+          ],
           Text('Copie manuală', style: text.titleMedium),
           const Text('Datele stau pe telefon. O copie te ajută să le recuperezi dacă schimbi telefonul.'),
           button('Salvează o copie', _export),

@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Aplicația se uită dacă ai un eveniment în timpul antrenamentului. Calendarul doar se citește, pe telefon.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Aplicația se uită dacă ai un eveniment în timpul antrenamentului. Calendarul doar se citește, pe telefon.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

@@ -1,0 +1,281 @@
+// Port of the Kotlin app's reminder/Reminders.kt.
+//
+// Android runs Dart code when an alarm fires, so it behaves like the Kotlin app: the question and
+// the calendar check are worked out at that moment. iOS doesn't let an app run at a set time, so
+// there the notifications for the coming weeks are prepared in advance, whenever the data changes
+// or the app is opened.
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:android_alarm_manager_plus/android_alarm_manager_plus.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:phone/phone.dart';
+import 'package:timezone/timezone.dart' as tz;
+
+import '../data/store.dart';
+import '../domain/schedule.dart';
+import 'planning.dart';
+
+/// What the screens need from the reminders.
+abstract interface class Reminders {
+  /// Arms the next daily question and calendar check.
+  Future<void> schedule();
+
+  /// After the data changed in the app: the notifications follow.
+  Future<void> syncActive();
+}
+
+/// For tests, and for platforms without notifications.
+class NoReminders implements Reminders {
+  const NoReminders();
+
+  @override
+  Future<void> schedule() async {}
+
+  @override
+  Future<void> syncActive() async {}
+}
+
+/// The port by which the background isolates tell the open app that they changed the database.
+const storeChangedPort = 'store-changed';
+
+const _questionId = 1;
+const _conflictId = 2;
+const _plannedQuestionIds = 100;
+const _plannedConflictIds = 200;
+
+const _refreshAlarm = 1;
+const _questionAlarm = 3;
+const _conflictAlarm = 2;
+
+const _title = 'Antrenamente Aikido';
+const _questionCategory = 'question';
+const _conflictCategory = 'conflict';
+
+const _present = 'present';
+const _absent = 'absent';
+const _go = 'go';
+const _skip = 'skip';
+
+final _plugin = FlutterLocalNotificationsPlugin();
+
+Future<void> _initializePlugin() async {
+  await _plugin.initialize(
+    settings: InitializationSettings(
+      android: const AndroidInitializationSettings('ic_notification'),
+      iOS: DarwinInitializationSettings(
+        notificationCategories: [
+          DarwinNotificationCategory(_questionCategory, actions: [
+            DarwinNotificationAction.plain(_present, 'Am fost'),
+            DarwinNotificationAction.plain(_absent, 'N-am fost'),
+          ]),
+          DarwinNotificationCategory(_conflictCategory, actions: [
+            DarwinNotificationAction.plain(_go, 'Merg'),
+            DarwinNotificationAction.plain(_skip, 'Nu merg'),
+          ]),
+        ],
+      ),
+    ),
+    onDidReceiveNotificationResponse: onNotificationAnswer,
+    onDidReceiveBackgroundNotificationResponse: onNotificationAnswer,
+  );
+}
+
+/// A store with what is on disk now; a background isolate may have been alive for days.
+Future<Store> _background() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  await _initializePlugin();
+  final store = await Store.instance;
+  await store.reload();
+  return store;
+}
+
+@pragma('vm:entry-point')
+Future<void> onNotificationAnswer(NotificationResponse response) async {
+  final action = response.actionId;
+  final payload = response.payload;
+  if (action == null || payload == null) return;
+  final store = await _background();
+  final reminders = PhoneReminders(store);
+  final date = LocalDate.parse(payload);
+  if (action == _go || action == _skip) {
+    // "Merg" records nothing: the usual question still comes after training.
+    if (action == _skip) await store.setStatus(date, Status.absent);
+    await _plugin.cancel(id: response.id ?? _conflictId);
+    await reminders.syncActive();
+  } else if (action == _present || action == _absent) {
+    await store.setStatus(date, action == _present ? Status.present : Status.absent);
+    await (Platform.isAndroid ? reminders._showNext() : reminders.syncActive());
+  }
+  IsolateNameServer.lookupPortByName(storeChangedPort)?.send(null);
+}
+
+@pragma('vm:entry-point')
+Future<void> onQuestionAlarm() async {
+  final reminders = PhoneReminders(await _background());
+  await reminders._showNext();
+  await reminders.schedule();
+}
+
+/// A question about today says "azi"; if it is still unanswered after midnight, it is re-posted
+/// with its date instead.
+@pragma('vm:entry-point')
+Future<void> onRefreshAlarm() async {
+  await PhoneReminders(await _background()).syncActive();
+}
+
+@pragma('vm:entry-point')
+Future<void> onConflictAlarm() async {
+  final reminders = PhoneReminders(await _background());
+  await reminders._checkConflicts();
+  await reminders.schedule();
+}
+
+/// Events on [day], from the phone's calendars.
+Future<List<CalendarEvent>> _events(LocalDate day) async {
+  const midnight = LocalTime(0, 0);
+  final events = await const Phone().calendarEvents(day.atTime(midnight), day.plusDays(1).atTime(midnight));
+  return [
+    for (final e in events)
+      CalendarEvent(e.title == null || e.title!.trim().isEmpty ? 'un eveniment' : e.title!, e.start, e.end),
+  ];
+}
+
+class PhoneReminders implements Reminders {
+  final Store store;
+
+  PhoneReminders(this.store);
+
+  /// Once, when the app starts: sets up the plugins, arms the alarms and asks to show
+  /// notifications. The alarms come first, so they don't wait for the user's answer.
+  Future<void> start() async {
+    await _initializePlugin();
+    if (Platform.isAndroid) {
+      await AndroidAlarmManager.initialize();
+      await schedule();
+      await _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+    } else {
+      await _plugin
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
+          ?.requestPermissions(alert: true, sound: true);
+      await schedule();
+    }
+  }
+
+  @override
+  Future<void> schedule() async {
+    if (!Platform.isAndroid) return _plan();
+    final now = DateTime.now();
+    await _arm(_questionAlarm, nextOccurrence(now, store.reminderTime), onQuestionAlarm);
+    if (store.calendarCheck) {
+      await _arm(_conflictAlarm, nextConflictCheck(now), onConflictAlarm);
+    } else {
+      await AndroidAlarmManager.cancel(_conflictAlarm);
+    }
+  }
+
+  @override
+  Future<void> syncActive() async {
+    if (!Platform.isAndroid) return _plan();
+    final active = await _plugin.getActiveNotifications();
+    if (active.any((n) => n.id == _questionId)) await _showNext();
+    if (!Schedule.checksCalendar(store.entries.value, LocalDate.fromDateTime(DateTime.now()))) {
+      await _plugin.cancel(id: _conflictId);
+    }
+  }
+
+  // Re-arming an id replaces the previous alarm.
+  Future<void> _arm(int id, DateTime at, Function callback) => AndroidAlarmManager.oneShotAt(
+        at,
+        id,
+        callback,
+        allowWhileIdle: true,
+        wakeup: true,
+        rescheduleOnReboot: true,
+      );
+
+  /// Asks the oldest open question, or clears the notification when nothing is due.
+  Future<void> _showNext() async {
+    final now = DateTime.now();
+    final due = Schedule.due(store.entries.value, store.trackingStart, now, store.reminderTime);
+    if (due.isEmpty) return _plugin.cancel(id: _questionId);
+    final question = due.first;
+    final today = LocalDate.fromDateTime(now);
+    if (question.date == today) {
+      await _arm(_refreshAlarm, today.plusDays(1).atTime(const LocalTime(0, 1)), onRefreshAlarm);
+    }
+    final text = question.text(today);
+    await _plugin.show(
+      id: _questionId,
+      title: _title,
+      body: text,
+      notificationDetails: _details(text, _questionCategory, const {_present: 'Am fost', _absent: 'N-am fost'}),
+      payload: question.date.toString(),
+    );
+  }
+
+  /// Asks whether the user still goes to today's training when the calendar has a clashing event.
+  Future<void> _checkConflicts() async {
+    final now = DateTime.now();
+    final today = LocalDate.fromDateTime(now);
+    // A late alarm is useless once training has started.
+    if (!store.calendarCheck || !LocalTime.fromDateTime(now).isBefore(Schedule.trainingStart)) return;
+    if (!Schedule.checksCalendar(store.entries.value, today)) return;
+    final conflicts = Schedule.conflicts(await _events(today), today);
+    if (conflicts.isEmpty) return;
+    final text = Schedule.conflictQuestion(conflicts, today);
+    await _plugin.show(
+      id: _conflictId,
+      title: _title,
+      body: text,
+      notificationDetails: _details(text, _conflictCategory, const {_go: 'Merg', _skip: 'Nu merg'}),
+      payload: today.toString(),
+    );
+  }
+
+  /// iOS: replaces every notification with those for the coming weeks, as things stand now.
+  Future<void> _plan() async {
+    await _plugin.cancelAll();
+    final now = DateTime.now();
+    final questions = plannedQuestions(store.entries.value, store.trackingStart, now, store.reminderTime);
+    for (final (i, planned) in questions.indexed) {
+      await _planOne(_plannedQuestionIds + i, planned, _questionCategory);
+    }
+    if (!store.calendarCheck) return;
+    final days = plannedCheckDays(store.entries.value, now);
+    for (final (i, day) in days.indexed) {
+      final conflicts = Schedule.conflicts(await _events(day), day);
+      if (conflicts.isEmpty) continue;
+      final planned = Planned(day.atTime(Schedule.conflictCheckTime), day, Schedule.conflictQuestion(conflicts, day));
+      await _planOne(_plannedConflictIds + i, planned, _conflictCategory);
+    }
+  }
+
+  Future<void> _planOne(int id, Planned planned, String category) => _plugin.zonedSchedule(
+        id: id,
+        title: _title,
+        body: planned.text,
+        // An absolute moment, so UTC serves as well as the phone's zone.
+        scheduledDate: tz.TZDateTime.from(planned.at, tz.UTC),
+        notificationDetails: NotificationDetails(iOS: DarwinNotificationDetails(categoryIdentifier: category)),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        payload: planned.date.toString(),
+      );
+
+  NotificationDetails _details(String text, String category, Map<String, String> actions) => NotificationDetails(
+        android: AndroidNotificationDetails(
+          'questions',
+          'Întrebări despre antrenamente',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.reminder,
+          styleInformation: BigTextStyleInformation(text),
+          actions: [for (final MapEntry(:key, :value) in actions.entries) AndroidNotificationAction(key, value)],
+        ),
+        iOS: DarwinNotificationDetails(categoryIdentifier: category),
+      );
+}

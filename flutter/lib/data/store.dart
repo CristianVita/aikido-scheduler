@@ -68,13 +68,23 @@ class Store {
         },
       ),
     );
-    final meta = {
-      for (final row in await db.query('meta')) row['key'] as String: row['value'] as String,
-    };
-    return Store._(db, meta, await _readEntries(db));
+    return Store._(db, await _readMeta(db), await _readEntries(db));
   }
 
+  static Future<Map<String, String>> _readMeta(Database db) async => {
+        for (final row in await db.query('meta')) row['key'] as String: row['value'] as String,
+      };
+
   Future<void> close() => _db.close();
+
+  /// Reads the database again, after another isolate (a notification button, an alarm) changed it.
+  Future<void> reload() async {
+    _meta
+      ..clear()
+      ..addAll(await _readMeta(_db));
+    await _refresh();
+    backupStatus.value = _readBackupStatus();
+  }
 
   LocalDate get trackingStart => LocalDate.parse(_meta[_keyTrackingStart]!);
 

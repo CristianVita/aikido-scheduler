@@ -7,13 +7,19 @@ environment:
   sdk: ^3.13.7
 
 dependencies:
+  android_alarm_manager_plus: ^5.1.2
   file_picker: ^13.6.3
   flutter:
     sdk: flutter
+  flutter_local_notifications: ^23.0.4
   flutter_localizations:
     sdk: flutter
   path: ^1.9.1
+  phone:
+    path: packages/phone
   sqflite: ^2.4.6
+  timezone: ^0.11.2
+  workmanager: ^0.10.10
 
 dev_dependencies:
   flutter_test:

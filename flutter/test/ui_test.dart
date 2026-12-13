@@ -1,7 +1,9 @@
 // Widget tests for the screens, on a real Store over an in-memory database.
+import 'package:antrenamente/data/auto_backup.dart';
 import 'package:antrenamente/data/backup_files.dart';
 import 'package:antrenamente/data/store.dart';
 import 'package:antrenamente/domain/schedule.dart';
+import 'package:antrenamente/reminder/reminders.dart';
 import 'package:antrenamente/ui/app.dart';
 import 'package:antrenamente/ui/calendar_screen.dart';
 import 'package:antrenamente/ui/theme.dart';
@@ -23,6 +25,32 @@ class FakeFiles implements BackupFiles {
   Future<String?> pick() async => toPick;
 }
 
+class FakeReminders implements Reminders {
+  int scheduled = 0;
+  int synced = 0;
+
+  @override
+  Future<void> schedule() async => scheduled++;
+
+  @override
+  Future<void> syncActive() async => synced++;
+}
+
+class FakeAutoBackup implements AutoBackup {
+  final Store store;
+
+  FakeAutoBackup(this.store);
+
+  @override
+  Future<bool> start() async {
+    await store.setBackupTarget('content://file');
+    return true;
+  }
+
+  @override
+  Future<void> stop() => store.setBackupTarget(null);
+}
+
 // 2026-11-02 is a Monday, 11-04 a Wednesday, 11-06 a Friday.
 const history = '{"version": 1, "trackingStart": "2026-11-02", "entries": []}';
 
@@ -31,18 +59,29 @@ void main() {
 
   late Store store;
   late FakeFiles files;
+  late FakeReminders reminders;
 
   setUp(() async {
     store = await Store.open(inMemoryDatabasePath, loadHistory: () async => history, factory: databaseFactoryFfiNoIsolate);
     files = FakeFiles();
+    reminders = FakeReminders();
   });
   tearDown(() => store.close());
 
+  var calendarAllowed = true;
+
   Future<void> start(WidgetTester tester, DateTime now) async {
-    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.physicalSize = const Size(1080, 4200);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(AikidoApp(store: store, files: files, clock: () => now));
+    await tester.pumpWidget(AikidoApp(
+      store: store,
+      files: files,
+      reminders: reminders,
+      autoBackup: FakeAutoBackup(store),
+      requestCalendar: () async => calendarAllowed,
+      clock: () => now,
+    ));
     await tester.pumpAndSettle();
   }
 
@@ -120,15 +159,20 @@ void main() {
   testWidgets('settings saves a copy and restores one only after confirmation', (tester) async {
     await start(tester, DateTime(2026, 11, 4, 10));
     await tap(tester, find.text('Setări'));
+    await tester.ensureVisible(find.text('Salvează o copie'));
     await tap(tester, find.text('Salvează o copie'));
     expect(files.saved, contains('"trackingStart": "2026-11-02"'));
 
     files.toPick = '{"version": 1, "trackingStart": "2026-11-03", "entries": '
         '[{"date": "2026-11-04", "kind": "TRAINING", "status": "PRESENT", "title": null}]}';
+    await tester.ensureVisible(find.text('Restaurează dintr-o copie'));
+    await tester.pumpAndSettle();
     await tap(tester, find.text('Restaurează dintr-o copie'));
     await tap(tester, find.text('Renunță'));
     expect(entry(4), isNull);
 
+    await tester.ensureVisible(find.text('Restaurează dintr-o copie'));
+    await tester.pumpAndSettle();
     await tap(tester, find.text('Restaurează dintr-o copie'));
     await tap(tester, find.text('Înlocuiește'));
     expect(entry(4)?.status, Status.present);
@@ -139,9 +183,39 @@ void main() {
     await start(tester, DateTime(2026, 11, 4, 10));
     await tap(tester, find.text('Setări'));
     files.toPick = 'not json';
+    await tester.ensureVisible(find.text('Restaurează dintr-o copie'));
+    await tester.pumpAndSettle();
     await tap(tester, find.text('Restaurează dintr-o copie'));
     await tap(tester, find.text('Înlocuiește'));
     expect(find.text('Fișierul nu este o copie validă'), findsOneWidget);
     expect(store.trackingStart, LocalDate(2026, 11, 2));
+  });
+
+  testWidgets('the calendar check turns on only with permission', (tester) async {
+    await start(tester, DateTime(2026, 11, 4, 10));
+    await tap(tester, find.text('Setări'));
+    calendarAllowed = false;
+    await tap(tester, find.text('Pornește verificarea calendarului'));
+    expect(store.calendarCheck, isFalse);
+
+    calendarAllowed = true;
+    await tap(tester, find.text('Pornește verificarea calendarului'));
+    expect(store.calendarCheck, isTrue);
+    expect(reminders.scheduled, 1);
+    expect(find.text('Oprește verificarea calendarului'), findsOneWidget);
+  });
+
+  testWidgets('the automatic backup is turned on and off, and answers reach the notifications', (tester) async {
+    await start(tester, DateTime(2026, 11, 4, 10));
+    await tap(tester, find.text('Am fost'));
+    expect(reminders.synced, 1);
+
+    await tap(tester, find.text('Setări'));
+    await tester.ensureVisible(find.text('Pornește copia automată'));
+    await tap(tester, find.text('Pornește copia automată'));
+    expect(find.text('Se salvează prima copie…'), findsOneWidget);
+    await tester.ensureVisible(find.text('Oprește copia automată'));
+    await tap(tester, find.text('Oprește copia automată'));
+    expect(store.backupStatus.value.uri, isNull);
   });
 }
