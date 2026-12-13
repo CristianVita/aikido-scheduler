@@ -4,7 +4,7 @@ Aplicația nu e în App Store. Se instalează cu [SideStore](https://docs.sidest
 
 ## Fișierul aplicației
 
-`antrenamente-aikido.ipa` se construiește singur pe GitHub: tabul **Actions** → **iOS IPA** → ultima rulare reușită → **antrenamente-aikido-ios** (se descarcă o arhivă zip cu IPA-ul în ea). Descărcarea cere un cont GitHub, iar arhiva dispare după 90 de zile; cine n-are cont poate primi fișierul de la cineva care are.
+Descarcă [antrenamente-aikido.ipa](https://github.com/CristianVita/aikido-scheduler/releases/download/ios-test-1/antrenamente-aikido.ipa) direct pe iPhone; nu e nevoie de cont GitHub. Istoricul începe din ziua instalării.
 
 ## O singură dată
 

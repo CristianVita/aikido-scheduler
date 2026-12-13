@@ -42,10 +42,21 @@ class Store {
 
   static Future<Store>? _instance;
 
-  /// The app's store, in `aikido.db`, filled from assets/history.json the first time.
+  /// What a new database starts from: the bundled history, or, when that is the empty template, a
+  /// history that begins on [today], so nobody is asked about days before they installed the app.
+  static String seed(String bundled, LocalDate today) {
+    final history = BackupCodec.decode(bundled);
+    return history.entries.isEmpty ? BackupCodec.encode(Backup(today, const [])) : bundled;
+  }
+
+  /// The app's store, in `aikido.db`, filled from [seed] the first time.
   static Future<Store> get instance => _instance ??= () async {
         final path = p.join(await getDatabasesPath(), 'aikido.db');
-        return open(path, loadHistory: () => rootBundle.loadString('assets/history.json'));
+        return open(
+          path,
+          loadHistory: () async =>
+              seed(await rootBundle.loadString('assets/history.json'), LocalDate.fromDateTime(DateTime.now())),
+        );
       }();
 
   /// Opens (or creates) the database at [path]. [loadHistory] gives the backup-format JSON that a

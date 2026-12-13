@@ -97,6 +97,13 @@ void main() {
       expect(store.entries.value, [answered(fri)]);
     });
 
+    test('an empty bundled history starts on the day of the install', () {
+      const template = '{"version":1,"trackingStart":"2026-11-03","entries":[]}';
+      expect(BackupCodec.decode(Store.seed(template, fri)), Backup(fri, const []));
+      final filled = BackupCodec.encode(Backup(wed, [answered(fri)]));
+      expect(Store.seed(filled, thu), filled);
+    });
+
     test('settings have defaults and are saved', () async {
       expect(store.reminderTime, const LocalTime(21, 0));
       expect(store.calendarCheck, isFalse);
