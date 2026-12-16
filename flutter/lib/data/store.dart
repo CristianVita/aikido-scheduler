@@ -31,6 +31,7 @@ class Store {
   static const _keyCalendarCheck = 'calendar_check';
   static const _keyProgram = 'program';
   static const _keyAskedOn = 'asked_on';
+  static const _keyConflictAnswered = 'conflict_answered_on';
   static const defaultReminderTime = LocalTime(21, 0);
 
   final Database _db;
@@ -44,6 +45,7 @@ class Store {
         backupStatus = ValueNotifier(const BackupStatus(null, null, false)),
         program = ValueNotifier(_readProgram(_meta)) {
     backupStatus.value = _readBackupStatus();
+    _readConflictAnswered();
   }
 
   static Future<Store>? _instance;
@@ -100,6 +102,7 @@ class Store {
       ..clear()
       ..addAll(await _readMeta(_db));
     program.value = _readProgram(_meta);
+    _readConflictAnswered();
     await _refresh();
     backupStatus.value = _readBackupStatus();
   }
@@ -135,6 +138,21 @@ class Store {
   }
 
   Future<void> setAskedOn(LocalDate value) => _setMeta(_keyAskedOn, value.toString());
+
+  /// The last day whose "are you still going?" got an answer. Not part of the backup.
+  final ValueNotifier<LocalDate?> conflictAnsweredOn = ValueNotifier(null);
+
+  /// "Merg" records nothing about the day, the usual question still comes; "Nu merg" is an absence.
+  Future<void> answerConflict(LocalDate date, {required bool going}) async {
+    await _setMeta(_keyConflictAnswered, date.toString());
+    conflictAnsweredOn.value = date;
+    if (!going) await setStatus(date, Status.absent);
+  }
+
+  void _readConflictAnswered() {
+    final text = _meta[_keyConflictAnswered];
+    conflictAnsweredOn.value = text == null ? null : LocalDate.parse(text);
+  }
 
   /// Records or clears the answer for a day. A plain training row with no answer is removed.
   Future<void> setStatus(LocalDate date, Status? status) async {

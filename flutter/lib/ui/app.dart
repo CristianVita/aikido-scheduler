@@ -27,6 +27,9 @@ class AikidoApp extends StatelessWidget {
   /// Asks for access to the phone's calendar. Null hides the calendar check.
   final Future<bool> Function()? requestCalendar;
 
+  /// The events of a day, for asking about clashes in the app too. Null never asks.
+  final Future<List<CalendarEvent>> Function(LocalDate day)? calendarEvents;
+
   /// The clock, replaced in tests.
   final DateTime Function() clock;
 
@@ -37,6 +40,7 @@ class AikidoApp extends StatelessWidget {
     this.reminders = const NoReminders(),
     this.autoBackup,
     this.requestCalendar,
+    this.calendarEvents,
     this.clock = DateTime.now,
   });
 
@@ -70,6 +74,10 @@ class _ShellState extends State<_Shell> {
   late final AppLifecycleListener _lifecycle;
   final _background = ReceivePort();
 
+  /// Today's "are you still going?", while it waits for an answer.
+  String? _conflict;
+  int _conflictLookup = 0;
+
   @override
   void initState() {
     super.initState();
@@ -81,12 +89,15 @@ class _ShellState extends State<_Shell> {
     _background.listen((_) => widget.app.store.reload());
     widget.app.store.entries.addListener(_dataChanged);
     widget.app.store.program.addListener(_programChanged);
+    widget.app.store.conflictAnsweredOn.addListener(_lookForConflict);
+    _lookForConflict();
   }
 
   @override
   void dispose() {
     widget.app.store.entries.removeListener(_dataChanged);
     widget.app.store.program.removeListener(_programChanged);
+    widget.app.store.conflictAnsweredOn.removeListener(_lookForConflict);
     IsolateNameServer.removePortNameMapping(storeChangedPort);
     _background.close();
     _lifecycle.dispose();
@@ -96,15 +107,41 @@ class _ShellState extends State<_Shell> {
   Future<void> _resume() async {
     await widget.app.store.reload();
     await widget.app.reminders.schedule();
-    if (mounted) setState(() => _now = widget.app.clock());
+    if (!mounted) return;
+    setState(() => _now = widget.app.clock());
+    await _lookForConflict();
   }
 
-  void _dataChanged() => widget.app.reminders.syncActive();
+  void _dataChanged() {
+    widget.app.reminders.syncActive();
+    _lookForConflict();
+  }
+
+  Future<void> _lookForConflict() async {
+    final events = widget.app.calendarEvents;
+    if (events == null) return;
+    final store = widget.app.store;
+    final lookup = ++_conflictLookup;
+    final now = widget.app.clock();
+    String? question;
+    if (store.calendarCheck) {
+      question = Schedule.conflictToAsk(store.entries.value, await events(LocalDate.fromDateTime(now)), now,
+          store.program.value, store.conflictAnsweredOn.value);
+    }
+    // A later lookup may have finished first.
+    if (mounted && lookup == _conflictLookup) setState(() => _conflict = question);
+  }
+
+  Future<void> _answerConflict(bool going) async {
+    await widget.app.store.answerConflict(LocalDate.fromDateTime(_now), going: going);
+    await widget.app.reminders.syncActive();
+  }
 
   /// Other days or hours: the alarms move, and what is being shown may no longer apply.
   Future<void> _programChanged() async {
     await widget.app.reminders.schedule();
     await widget.app.reminders.syncActive();
+    await _lookForConflict();
   }
 
   @override
@@ -115,7 +152,7 @@ class _ShellState extends State<_Shell> {
         child: ListenableBuilder(
           listenable: Listenable.merge([store.entries, store.program, store.backupStatus]),
           builder: (context, _) => switch (_tab) {
-            0 => HomeScreen(store: store, now: _now),
+            0 => HomeScreen(store: store, now: _now, conflict: _conflict, onConflictAnswer: _answerConflict),
             1 => CalendarScreen(store: store, now: _now),
             _ => SettingsScreen(
                 store: store,
@@ -140,6 +177,7 @@ class _ShellState extends State<_Shell> {
         onDestinationSelected: (tab) => setState(() {
           _tab = tab;
           _now = widget.app.clock();
+          _lookForConflict();
         }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home), label: 'Acasă'),

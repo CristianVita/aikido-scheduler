@@ -69,6 +69,8 @@ void main() {
   tearDown(() => store.close());
 
   var calendarAllowed = true;
+  var events = <CalendarEvent>[];
+  setUp(() => events = []);
 
   Future<void> start(WidgetTester tester, DateTime now) async {
     tester.view.physicalSize = const Size(1080, 4200);
@@ -80,6 +82,7 @@ void main() {
       reminders: reminders,
       autoBackup: FakeAutoBackup(store),
       requestCalendar: () async => calendarAllowed,
+      calendarEvents: (day) async => events,
       clock: () => now,
     ));
     await tester.pumpAndSettle();
@@ -216,6 +219,57 @@ void main() {
     await tap(tester, find.text('Șterge'));
     expect(store.program.value, Program.standard);
     expect(reminders.scheduled, 2);
+  });
+
+  group('a clashing event', () {
+    const question = 'Ai „Ședință” la 20:00. Mai mergi la antrenament azi?';
+    setUp(() async {
+      events = [CalendarEvent('Ședință', DateTime(2026, 11, 4, 20), DateTime(2026, 11, 4, 22))];
+      await store.setCalendarCheck(true);
+    });
+
+    testWidgets('is asked about on the home screen; "Merg" records nothing', (tester) async {
+      await start(tester, DateTime(2026, 11, 4, 19, 30));
+      expect(find.text(question), findsOneWidget);
+      await tap(tester, find.text('Merg'));
+      expect(find.text(question), findsNothing);
+      expect(entry(4), isNull);
+      expect(store.conflictAnsweredOn.value, LocalDate(2026, 11, 4));
+      expect(reminders.synced, 1);
+      // Still gone after leaving the screen and coming back.
+      await tap(tester, find.text('Setări'));
+      await tap(tester, find.text('Acasă'));
+      expect(find.text(question), findsNothing);
+      expect(find.text('Azi ai antrenament'), findsOneWidget);
+    });
+
+    testWidgets('"Nu merg" is an absence, and clearing it does not ask again', (tester) async {
+      await start(tester, DateTime(2026, 11, 4, 10));
+      await tap(tester, find.text('Nu merg'));
+      expect(entry(4)?.status, Status.absent);
+      expect(find.text(question), findsNothing);
+      await tester.runAsync(() => store.setStatus(LocalDate(2026, 11, 4), null));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('answered from the notification takes the card away', (tester) async {
+      await start(tester, DateTime(2026, 11, 4, 19, 30));
+      await tester.runAsync(() => store.answerConflict(LocalDate(2026, 11, 4), going: true));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('is not asked about once training started', (tester) async {
+      await start(tester, DateTime(2026, 11, 4, 20));
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('is not asked about with the check turned off', (tester) async {
+      await tester.runAsync(() => store.setCalendarCheck(false));
+      await start(tester, DateTime(2026, 11, 4, 19, 30));
+      expect(find.text(question), findsNothing);
+    });
   });
 
   testWidgets('the calendar check turns on only with permission', (tester) async {

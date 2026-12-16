@@ -103,6 +103,23 @@ abstract final class Schedule {
       ..sort((a, b) => a.start.compareTo(b.start));
   }
 
+  /// The question about today's clashing events, or null when there is nothing to ask: already
+  /// answered, a day with a record, no training, or one that has started.
+  static String? conflictToAsk(
+    List<Entry> entries,
+    List<CalendarEvent> events,
+    DateTime now,
+    Program program,
+    LocalDate? answeredOn,
+  ) {
+    final today = LocalDate.fromDateTime(now);
+    final slot = program.slotOn(today);
+    if (answeredOn == today || slot == null || !LocalTime.fromDateTime(now).isBefore(slot.start)) return null;
+    if (!checksCalendar(entries, today, program)) return null;
+    final found = conflicts(events, today, slot);
+    return found.isEmpty ? null : conflictQuestion(found, today);
+  }
+
   static String conflictQuestion(List<CalendarEvent> conflicts, LocalDate day) {
     final first = conflicts.first;
     final time = LocalDate.fromDateTime(first.start) == day ? ' la ${formatTime(first.start)}' : '';

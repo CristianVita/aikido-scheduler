@@ -9,7 +9,17 @@ class HomeScreen extends StatelessWidget {
   final Store store;
   final DateTime now;
 
-  const HomeScreen({super.key, required this.store, required this.now});
+  /// Today's "are you still going?", if it waits for an answer.
+  final String? conflict;
+  final ValueChanged<bool> onConflictAnswer;
+
+  const HomeScreen({
+    super.key,
+    required this.store,
+    required this.now,
+    this.conflict,
+    required this.onConflictAnswer,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +42,10 @@ class HomeScreen extends StatelessWidget {
         const SizedBox(height: 16),
         if (store.backupStatus.value.failed) ...[
           const Text('Copia automată nu s-a salvat. Verifică în Setări.', style: TextStyle(color: absentColor)),
+          const SizedBox(height: 16),
+        ],
+        if (conflict != null) ...[
+          _ConflictCard(text: conflict!, onAnswer: onConflictAnswer),
           const SizedBox(height: 16),
         ],
         for (final question in due) ...[
@@ -141,6 +155,39 @@ class _QuestionCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Center(child: TextButton(onPressed: () => onAnswer(Status.notHeld), child: const Text('Nu s-a ținut'))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConflictCard extends StatelessWidget {
+  final String text;
+  final ValueChanged<bool> onAnswer;
+
+  const _ConflictCard({required this.text, required this.onAnswer});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget answer(String label, Color color, bool going) => Expanded(
+          child: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+            onPressed: () => onAnswer(going),
+            child: Text(label),
+          ),
+        );
+
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(text, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Row(spacing: 8, children: [answer('Merg', presentColor, true), answer('Nu merg', absentColor, false)]),
           ],
         ),
       ),

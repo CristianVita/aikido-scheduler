@@ -260,4 +260,19 @@ void main() {
       expect(calls, 2);
     });
   });
+
+  test('an answer about a clashing event is remembered after a restart', () async {
+    final folder = await Directory.systemTemp.createTemp('aikido');
+    addTearDown(() => folder.delete(recursive: true));
+    Future<Store> open() => Store.open('${folder.path}/a.db',
+        loadHistory: () async => '{"version": 1, "trackingStart": "2026-11-02", "entries": []}',
+        factory: databaseFactoryFfi);
+    var store = await open();
+    await store.answerConflict(LocalDate(2026, 11, 4), going: true);
+    await store.close();
+    store = await open();
+    expect(store.conflictAnsweredOn.value, LocalDate(2026, 11, 4));
+    expect(store.entries.value, isEmpty);
+    await store.close();
+  });
 }

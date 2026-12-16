@@ -18,6 +18,7 @@ Future<void> main() async {
     reminders: reminders,
     autoBackup: Platform.isAndroid ? WeeklyBackup(store) : null,
     requestCalendar: const Phone().requestCalendarPermission,
+    calendarEvents: deviceCalendarEvents,
   ));
   // After the first frame, so the permission question appears over the app.
   await reminders.start();

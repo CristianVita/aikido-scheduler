@@ -101,8 +101,7 @@ Future<void> onNotificationAnswer(NotificationResponse response) async {
   final reminders = PhoneReminders(store);
   final date = LocalDate.parse(payload);
   if (action == _go || action == _skip) {
-    // "Merg" records nothing: the usual question still comes after training.
-    if (action == _skip) await store.setStatus(date, Status.absent);
+    await store.answerConflict(date, going: action == _go);
     await _plugin.cancel(id: response.id ?? _conflictId);
     await reminders.syncActive();
   } else if (action == _present || action == _absent) {
@@ -134,7 +133,7 @@ Future<void> onConflictAlarm() async {
 }
 
 /// Events on [day], from the phone's calendars.
-Future<List<CalendarEvent>> _events(LocalDate day) async {
+Future<List<CalendarEvent>> deviceCalendarEvents(LocalDate day) async {
   const midnight = LocalTime(0, 0);
   final events = await const Phone().calendarEvents(day.atTime(midnight), day.plusDays(1).atTime(midnight));
   return [
@@ -185,8 +184,10 @@ class PhoneReminders implements Reminders {
     if (!Platform.isAndroid) return _plan();
     final active = await _plugin.getActiveNotifications();
     if (active.any((n) => n.id == _questionId)) await _showNext();
-    if (!Schedule.checksCalendar(
-        store.entries.value, LocalDate.fromDateTime(DateTime.now()), store.program.value)) {
+    final today = LocalDate.fromDateTime(DateTime.now());
+    if (!store.calendarCheck ||
+        store.conflictAnsweredOn.value == today ||
+        !Schedule.checksCalendar(store.entries.value, today, store.program.value)) {
       await _plugin.cancel(id: _conflictId);
     }
   }
@@ -227,14 +228,11 @@ class PhoneReminders implements Reminders {
   Future<void> _checkConflicts() async {
     final now = DateTime.now();
     final today = LocalDate.fromDateTime(now);
-    final program = store.program.value;
-    final slot = program.slotOn(today);
-    // A late alarm is useless once training has started.
-    if (!store.calendarCheck || slot == null || !LocalTime.fromDateTime(now).isBefore(slot.start)) return;
-    if (!Schedule.checksCalendar(store.entries.value, today, program)) return;
-    final conflicts = Schedule.conflicts(await _events(today), today, slot);
-    if (conflicts.isEmpty) return;
-    final text = Schedule.conflictQuestion(conflicts, today);
+    if (!store.calendarCheck) return;
+    // A late alarm is useless once training has started, which this also covers.
+    final text = Schedule.conflictToAsk(store.entries.value, await deviceCalendarEvents(today), now,
+        store.program.value, store.conflictAnsweredOn.value);
+    if (text == null) return;
     await _plugin.show(
       id: _conflictId,
       title: _title,
@@ -262,8 +260,9 @@ class PhoneReminders implements Reminders {
     if (!store.calendarCheck) return;
     final days = plannedCheckDays(store.entries.value, now, program);
     for (final (i, day) in days.indexed) {
+      if (day == store.conflictAnsweredOn.value) continue;
       final slot = program.slotOn(day)!;
-      final conflicts = Schedule.conflicts(await _events(day), day, slot);
+      final conflicts = Schedule.conflicts(await deviceCalendarEvents(day), day, slot);
       if (conflicts.isEmpty) continue;
       final at = day.atTime(Schedule.conflictCheckTime(slot));
       final planned = Planned(at, day, Schedule.conflictQuestion(conflicts, day));
