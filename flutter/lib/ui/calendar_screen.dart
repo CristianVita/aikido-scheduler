@@ -6,8 +6,6 @@ import '../domain/schedule.dart';
 import 'dialogs.dart';
 import 'theme.dart';
 
-const _weekdays = ['L', 'Ma', 'Mi', 'J', 'V', 'S', 'D'];
-
 class CalendarScreen extends StatefulWidget {
   final Store store;
   final DateTime now;
@@ -31,10 +29,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final text = Theme.of(context).textTheme;
     final store = widget.store;
     final entries = store.entries.value;
+    final program = store.program.value;
     final today = LocalDate.fromDateTime(widget.now);
     final byDate = {for (final e in entries) e.date: e};
     final pendingDays = {
-      for (final q in Schedule.due(entries, store.trackingStart, widget.now, store.reminderTime)) q.date,
+      for (final q in Schedule.due(entries, store.trackingStart, widget.now, store.reminderTime, program)) q.date,
     };
 
     return SingleChildScrollView(
@@ -96,6 +95,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         key: ValueKey(date),
         date: date,
         entry: byDate[date],
+        training: widget.store.program.value.isTrainingDay(date),
         pending: pendingDays.contains(date),
         isToday: date == today,
         onTap: () => showDayDialog(context, widget.store, date),
@@ -108,7 +108,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
         Row(
           spacing: 4,
           children: [
-            for (final label in _weekdays) Expanded(child: Text(label, textAlign: TextAlign.center, style: style)),
+            for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+              Expanded(child: Text(shortWeekday(day), textAlign: TextAlign.center, style: style)),
           ],
         ),
         for (var week = 0; week < cells.length; week += 7)
@@ -127,7 +128,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     return Column(
       children: [
         for (var month = 1; month <= 12; month++)
-          if (Schedule.monthStats(entries, YearMonth(year, month)) case final stats
+          if (Schedule.monthStats(entries, YearMonth(year, month), widget.store.program.value) case final stats
               when stats.answered > 0 || (year == today.year && month == today.month))
             InkWell(
               onTap: () => _show(year, month),
@@ -152,6 +153,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 class DayCell extends StatelessWidget {
   final LocalDate date;
   final Entry? entry;
+  final bool training;
   final bool pending;
   final bool isToday;
   final VoidCallback onTap;
@@ -160,6 +162,7 @@ class DayCell extends StatelessWidget {
     super.key,
     required this.date,
     required this.entry,
+    required this.training,
     required this.pending,
     required this.isToday,
     required this.onTap,
@@ -177,7 +180,7 @@ class DayCell extends StatelessWidget {
     final isExam = entry?.kind == Kind.exam;
     // A training day with no answer yet: never filled, so it can't be confused with an actual
     // "Nu s-a ținut" answer (solid grey). It only gets a thin outline, further down.
-    final plannedTraining = statusColor == null && Schedule.isTrainingDay(date);
+    final plannedTraining = statusColor == null && training;
     final background = statusColor ?? (isExam ? examColor : Colors.transparent);
     final markColor = statusColor != null
         ? Colors.white

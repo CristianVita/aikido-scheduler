@@ -16,9 +16,10 @@ class HomeScreen extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final entries = store.entries.value;
     final today = LocalDate.fromDateTime(now);
-    final due = Schedule.due(entries, store.trackingStart, now, store.reminderTime);
+    final program = store.program.value;
+    final due = Schedule.due(entries, store.trackingStart, now, store.reminderTime, program);
     // Today's session, while it is still too early to ask about it.
-    final laterToday = Schedule.pending(entries, store.trackingStart, today)
+    final laterToday = Schedule.pending(entries, store.trackingStart, today, program)
         .where((q) => q.date == today && !due.contains(q))
         .firstOrNull;
     final upcoming = Schedule.upcomingEvents(entries, today);
@@ -45,13 +46,13 @@ class HomeScreen extends StatelessWidget {
         if (laterToday != null) ...[
           _InfoCard(
             title: laterToday.title != null ? 'Azi: ${laterToday.title}' : 'Azi ai antrenament',
-            body: 'Te întreb cum a fost după ora ${store.reminderTime}.',
+            body: 'Te întreb cum a fost după ora ${Schedule.questionTimeOn(today, store.reminderTime, program)}.',
           ),
           const SizedBox(height: 16),
         ] else if (due.isEmpty) ...[
           _InfoCard(
             title: 'Ești la zi',
-            body: 'Următorul antrenament: ${formatDay(Schedule.nextTraining(entries, today))}',
+            body: 'Următorul antrenament: ${formatDay(Schedule.nextTraining(entries, today, program))}',
           ),
           const SizedBox(height: 16),
         ],
@@ -60,8 +61,8 @@ class HomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
-              Expanded(child: _StatCard('Luna asta', Schedule.monthStats(entries, YearMonth(today.year, today.month)))),
-              Expanded(child: _StatCard('În ${today.year}', Schedule.yearStats(entries, today.year))),
+              Expanded(child: _StatCard('Luna asta', Schedule.monthStats(entries, YearMonth(today.year, today.month), program))),
+              Expanded(child: _StatCard('În ${today.year}', Schedule.yearStats(entries, today.year, program))),
             ],
           ),
         ),

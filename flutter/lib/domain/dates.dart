@@ -70,7 +70,7 @@ class LocalTime implements Comparable<LocalTime> {
 
   /// Parses `HH:mm`.
   factory LocalTime.parse(String text) {
-    final match = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(text);
+    final match = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch(text);
     if (match == null) throw FormatException('Not a time: $text');
     return LocalTime(int.parse(match[1]!), int.parse(match[2]!));
   }
@@ -116,6 +116,14 @@ const _months = [
   'ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie',
   'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie',
 ];
+
+const _shortWeekdays = ['L', 'Ma', 'Mi', 'J', 'V', 'S', 'D'];
+
+/// "Mi" for 3, as in [DateTime.weekday].
+String shortWeekday(int weekday) => _shortWeekdays[weekday - 1];
+
+/// "Miercuri".
+String weekdayName(int weekday) => _capitalize(_weekdays[weekday - 1]);
 
 String _capitalize(String s) => s[0].toUpperCase() + s.substring(1);
 

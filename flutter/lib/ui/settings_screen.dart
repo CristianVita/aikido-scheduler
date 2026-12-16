@@ -6,9 +6,11 @@ import '../data/backup_files.dart';
 import '../data/store.dart';
 import '../domain/schedule.dart';
 import '../reminder/reminders.dart';
+import 'dialogs.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Store store;
+  final LocalDate today;
   final BackupFiles files;
 
   final Reminders reminders;
@@ -18,6 +20,7 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.store,
+    required this.today,
     required this.files,
     required this.reminders,
     this.autoBackup,
@@ -46,6 +49,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await widget.store.setReminderTime(LocalTime(picked.hour, picked.minute));
     await widget.reminders.schedule();
     if (mounted) setState(() {});
+  }
+
+  Future<void> _removePeriod(LocalDate from) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ștergi perioada?'),
+        content: Text(
+          'Din ${formatDay(from)} ${from.year} se va aplica programul dinainte, '
+          'iar statisticile se recalculează. Răspunsurile rămân.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Renunță')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Șterge')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await widget.store.setProgram(widget.store.program.value.without(from));
+  }
+
+  /// The program in effect today, then every period once it has been changed.
+  List<Widget> _program() {
+    final program = widget.store.program.value;
+    String since(LocalDate? from) => from == null ? 'De la început' : 'Din ${formatDay(from)} ${from.year}';
+    return [
+      Text(program.periodOn(widget.today).describe()),
+      if (program.periods.length > 1)
+        for (final period in program.periods)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${since(period.from)}:\n${period.describe()}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              if (period.from case final from?)
+                IconButton(
+                  tooltip: 'Șterge perioada',
+                  onPressed: () => _removePeriod(from),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+            ],
+          ),
+    ];
   }
 
   Future<void> _toggleCalendar() async {
@@ -125,15 +174,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         spacing: 12,
         children: [
           Text('Setări', style: text.headlineMedium),
+          Text('Program', style: text.titleMedium),
+          ..._program(),
+          button('Schimbă programul', () => showProgramDialog(context, widget.store, widget.today)),
           Text('Întrebarea zilnică', style: text.titleMedium),
-          const Text('La ora asta te întreabă despre ziua de azi și despre zilele rămase fără răspuns.'),
+          const Text(
+            'La ora asta te întreabă despre ziua de azi și despre zilele rămase fără răspuns. '
+            'Dacă antrenamentul de azi se termină mai târziu, întreabă după ce se termină.',
+          ),
           button('Ora: ${widget.store.reminderTime}', _pickTime),
           if (widget.requestCalendar != null) ...[
             Text('Evenimente din calendar', style: text.titleMedium),
-            Text(
-              'La ${Schedule.conflictCheckTime}, în zilele de antrenament, aplicația se uită în calendarul '
-              'telefonului (inclusiv Google Calendar). Dacă ai un eveniment între ${Schedule.trainingStart} '
-              'și ${Schedule.trainingEnd}, te întreabă dacă mai mergi. Calendarul doar se citește, pe telefon.',
+            const Text(
+              'În zilele de antrenament, cu o oră înainte de început, aplicația se uită în calendarul '
+              'telefonului (inclusiv Google Calendar). Dacă ai un eveniment în timpul antrenamentului, '
+              'te întreabă dacă mai mergi. Calendarul doar se citește, pe telefon.',
             ),
             button(
               widget.store.calendarCheck ? 'Oprește verificarea calendarului' : 'Pornește verificarea calendarului',

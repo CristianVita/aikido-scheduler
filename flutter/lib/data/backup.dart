@@ -8,18 +8,19 @@ import '../domain/schedule.dart';
 class Backup {
   final LocalDate trackingStart;
   final List<Entry> entries;
+  final Program program;
 
-  const Backup(this.trackingStart, this.entries);
+  const Backup(this.trackingStart, this.entries, [this.program = Program.standard]);
 
   @override
   bool operator ==(Object other) =>
-      other is Backup && other.trackingStart == trackingStart && _sameList(other.entries, entries);
+      other is Backup && other.trackingStart == trackingStart && other.program == program && _sameList(other.entries, entries);
 
   @override
-  int get hashCode => Object.hash(trackingStart, Object.hashAll(entries));
+  int get hashCode => Object.hash(trackingStart, program, Object.hashAll(entries));
 
   @override
-  String toString() => 'Backup($trackingStart, $entries)';
+  String toString() => 'Backup($trackingStart, $entries, $program)';
 }
 
 bool _sameList(List<Entry> a, List<Entry> b) {
@@ -71,7 +72,42 @@ abstract final class BackupCodec {
             'title': entry.title,
           },
       ],
+      // Left out while the program was never changed, so such a file is exactly what it used to be.
+      // The Kotlin app ignores it.
+      if (backup.program != Program.standard) 'program': programToJson(backup.program),
     });
+  }
+
+  static List<Object> programToJson(Program program) => [
+        for (final period in program.periods)
+          {
+            'from': period.from?.toString(),
+            'days': [
+              for (final day in period.days.keys.toList()..sort())
+                {'day': day, 'start': '${period.days[day]!.start}', 'end': '${period.days[day]!.end}'},
+            ],
+          },
+      ];
+
+  /// Null (no program in the file) means the standard one.
+  static Program programFromJson(Object? json) {
+    if (json == null) return Program.standard;
+    if (json is! List) throw const FormatException('Program is not a list');
+    return Program([for (final period in json) _period(period)]);
+  }
+
+  static Period _period(Object? json) {
+    if (json is! Map<String, dynamic>) throw const FormatException('Program period is not a JSON object');
+    final rows = json['days'];
+    if (rows is! List) throw const FormatException('Program period has no days');
+    final days = <int, Slot>{};
+    for (final row in rows) {
+      if (row is! Map<String, dynamic>) throw const FormatException('Program day is not a JSON object');
+      final day = row['day'];
+      if (day is! int || days.containsKey(day)) throw const FormatException('Invalid program day');
+      days[day] = Slot(LocalTime.parse(_string(row, 'start')), LocalTime.parse(_string(row, 'end')));
+    }
+    return Period(json['from'] == null ? null : LocalDate.parse(_string(json, 'from')), days);
   }
 
   /// Throws on anything malformed, so a bad file never replaces existing data.
@@ -92,7 +128,7 @@ abstract final class BackupCodec {
         else
           throw const FormatException('Backup entry is not a JSON object'),
     ];
-    return Backup(LocalDate.parse(_string(root, 'trackingStart')), entries);
+    return Backup(LocalDate.parse(_string(root, 'trackingStart')), entries, programFromJson(root['program']));
   }
 
   static String _string(Map<String, dynamic> map, String key) {

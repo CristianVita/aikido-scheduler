@@ -1,8 +1,10 @@
 // Port of the Kotlin app's domain/Schedule.kt. Keep the two in step: rules about days and questions
 // live here, without Flutter imports, and are tested in test/schedule_test.dart.
 import 'dates.dart';
+import 'program.dart';
 
 export 'dates.dart';
+export 'program.dart';
 
 enum Kind { training, stage, exam, vacation }
 
@@ -78,24 +80,25 @@ String trainingCount(int n) {
 }
 
 abstract final class Schedule {
-  static const trainingStart = LocalTime(20, 0);
-  static const trainingEnd = LocalTime(21, 0);
+  /// The calendar is checked one hour before training starts, or at midnight for one before 01:00.
+  static LocalTime conflictCheckTime(Slot slot) =>
+      slot.start.hour == 0 ? const LocalTime(0, 0) : slot.start.minusHours(1);
 
-  /// The calendar is checked one hour before training starts.
-  static final conflictCheckTime = trainingStart.minusHours(1);
-
-  static bool isTrainingDay(LocalDate date) =>
-      date.weekday == DateTime.monday || date.weekday == DateTime.wednesday || date.weekday == DateTime.friday;
+  /// When [day] can be asked about: at [reminderTime], or when its training ends if that is later.
+  static LocalTime questionTimeOn(LocalDate day, LocalTime reminderTime, Program program) {
+    final end = program.slotOn(day)?.end;
+    return end != null && reminderTime.isBefore(end) ? end : reminderTime;
+  }
 
   /// Only a plain training day with nothing recorded yet is checked: a vacation, an answer or a
   /// stage/exam (whose hours aren't known) all skip it.
-  static bool checksCalendar(List<Entry> entries, LocalDate day) =>
-      isTrainingDay(day) && !entries.any((e) => e.date == day);
+  static bool checksCalendar(List<Entry> entries, LocalDate day, Program program) =>
+      program.isTrainingDay(day) && !entries.any((e) => e.date == day);
 
   /// Events that overlap [day]'s training, earliest first.
-  static List<CalendarEvent> conflicts(List<CalendarEvent> events, LocalDate day) {
-    final start = day.atTime(trainingStart);
-    final end = day.atTime(trainingEnd);
+  static List<CalendarEvent> conflicts(List<CalendarEvent> events, LocalDate day, Slot slot) {
+    final start = day.atTime(slot.start);
+    final end = day.atTime(slot.end);
     return events.where((e) => e.start.isBefore(end) && e.end.isAfter(start)).toList()
       ..sort((a, b) => a.start.compareTo(b.start));
   }
@@ -115,26 +118,32 @@ abstract final class Schedule {
   /// Everything still unanswered up to and including [today], oldest first: planned events, plus
   /// every training day since [trackingStart] with no row. A day stays here until it is answered,
   /// which is what makes a missed Monday come back on Tuesday (and later, if still ignored).
-  static List<Question> pending(List<Entry> entries, LocalDate trackingStart, LocalDate today) {
+  static List<Question> pending(List<Entry> entries, LocalDate trackingStart, LocalDate today, Program program) {
     final recorded = {for (final e in entries) e.date};
     final questions = [
       for (final e in entries)
         if (e.status == null && !e.date.isAfter(today)) Question(e.date, e.kind, e.title),
     ];
     for (var day = trackingStart; !day.isAfter(today); day = day.plusDays(1)) {
-      if (isTrainingDay(day) && !recorded.contains(day)) questions.add(Question(day, Kind.training, null));
+      if (program.isTrainingDay(day) && !recorded.contains(day)) questions.add(Question(day, Kind.training, null));
     }
     // List.sort isn't stable, unlike Kotlin's sortedBy; that's fine because each date appears once.
     questions.sort((a, b) => a.date.compareTo(b.date));
     return questions;
   }
 
-  /// The questions to actually ask at [now]. Today's only counts from [questionTime] onwards,
+  /// The questions to actually ask at [now]. Today's only counts from [questionTimeOn] onwards,
   /// because before that the training may not have happened yet.
-  static List<Question> due(List<Entry> entries, LocalDate trackingStart, DateTime now, LocalTime questionTime) {
+  static List<Question> due(
+    List<Entry> entries,
+    LocalDate trackingStart,
+    DateTime now,
+    LocalTime reminderTime,
+    Program program,
+  ) {
     final today = LocalDate.fromDateTime(now);
-    final todayIsDue = !LocalTime.fromDateTime(now).isBefore(questionTime);
-    return pending(entries, trackingStart, today).where((q) => q.date != today || todayIsDue).toList();
+    final todayIsDue = !LocalTime.fromDateTime(now).isBefore(questionTimeOn(today, reminderTime, program));
+    return pending(entries, trackingStart, today, program).where((q) => q.date != today || todayIsDue).toList();
   }
 
   /// Stages and exams after [today], soonest first.
@@ -143,10 +152,10 @@ abstract final class Schedule {
         ..sort((a, b) => a.date.compareTo(b.date));
 
   /// The next regular training after [today], skipping days already marked as not held (vacation included).
-  static LocalDate nextTraining(List<Entry> entries, LocalDate today) {
+  static LocalDate nextTraining(List<Entry> entries, LocalDate today, Program program) {
     final byDate = {for (final e in entries) e.date: e};
     var day = today.plusDays(1);
-    while (!isTrainingDay(day) || byDate[day]?.status == Status.notHeld) {
+    while (!program.isTrainingDay(day) || byDate[day]?.status == Status.notHeld) {
       day = day.plusDays(1);
     }
     return day;
@@ -155,7 +164,7 @@ abstract final class Schedule {
   /// Statistics for [from]..[to] inclusive. A day is a session when it is a regular training day or
   /// has a stage, exam or answer, unless it was not held. Days before the first recorded day are
   /// left out, since there is no data for them.
-  static Stats stats(List<Entry> entries, LocalDate from, LocalDate to) {
+  static Stats stats(List<Entry> entries, LocalDate from, LocalDate to, Program program) {
     final byDate = {for (final e in entries) e.date: e};
     final firstKnown = entries.isEmpty ? from : entries.map((e) => e.date).reduce((a, b) => a.isBefore(b) ? a : b);
     var present = 0;
@@ -165,14 +174,15 @@ abstract final class Schedule {
       final entry = byDate[day];
       if (entry?.status == Status.present) present++;
       if (entry?.status == Status.absent) absent++;
-      final isSession = entry?.status != Status.notHeld && (entry != null || isTrainingDay(day));
+      final isSession = entry?.status != Status.notHeld && (entry != null || program.isTrainingDay(day));
       if (isSession) scheduled++;
     }
     return Stats(present, absent, scheduled);
   }
 
-  static Stats monthStats(List<Entry> entries, YearMonth month) =>
-      stats(entries, month.atDay(1), month.atEndOfMonth());
+  static Stats monthStats(List<Entry> entries, YearMonth month, Program program) =>
+      stats(entries, month.atDay(1), month.atEndOfMonth(), program);
 
-  static Stats yearStats(List<Entry> entries, int year) => stats(entries, LocalDate(year, 1, 1), LocalDate(year, 12, 31));
+  static Stats yearStats(List<Entry> entries, int year, Program program) =>
+      stats(entries, LocalDate(year, 1, 1), LocalDate(year, 12, 31), program);
 }

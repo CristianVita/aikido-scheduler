@@ -3,6 +3,8 @@ import 'package:antrenamente/domain/schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  const program = Program.standard;
+  const usual = Slot(LocalTime(20, 0), LocalTime(21, 0));
   final start = LocalDate(2026, 11, 3); // Tuesday
   final wed = LocalDate(2026, 11, 4);
   final thu = LocalDate(2026, 11, 5);
@@ -12,13 +14,13 @@ void main() {
   final mon = LocalDate(2026, 11, 9);
 
   List<LocalDate> pendingDays(List<Entry> entries, LocalDate today) =>
-      Schedule.pending(entries, start, today).map((q) => q.date).toList();
+      Schedule.pending(entries, start, today, program).map((q) => q.date).toList();
 
   Entry answered(LocalDate date) => Entry(date, Kind.training, Status.present, null);
 
   test('training days are Monday, Wednesday, Friday', () {
     expect(
-      [for (var i = 0; i < 7; i++) Schedule.isTrainingDay(mon.plusDays(i))],
+      [for (var i = 0; i < 7; i++) program.isTrainingDay(mon.plusDays(i))],
       [true, false, true, false, true, false, false],
     );
   });
@@ -40,7 +42,7 @@ void main() {
 
   test('today is not asked before the question time', () {
     const questionTime = LocalTime(21, 0);
-    List<LocalDate> days(int hour, int minute) => Schedule.due([], start, fri.atTime(LocalTime(hour, minute)), questionTime)
+    List<LocalDate> days(int hour, int minute) => Schedule.due([], start, fri.atTime(LocalTime(hour, minute)), questionTime, program)
         .map((q) => q.date)
         .toList();
     expect(days(1, 23), [wed]);
@@ -49,7 +51,7 @@ void main() {
   });
 
   test('yesterday is asked from midnight', () {
-    final questions = Schedule.due([answered(wed)], start, sat.atTime(const LocalTime(0, 5)), const LocalTime(21, 0));
+    final questions = Schedule.due([answered(wed)], start, sat.atTime(const LocalTime(0, 5)), const LocalTime(21, 0), program);
     expect(questions.map((q) => q.date), [fri]);
   });
 
@@ -57,8 +59,8 @@ void main() {
     final stage = Entry(sat, Kind.stage, null, 'Stagiu');
     final entries = [answered(wed), answered(fri), stage];
     const time = LocalTime(21, 0);
-    expect(Schedule.due(entries, start, sat.atTime(const LocalTime(10, 0)), time), isEmpty);
-    expect(Schedule.due(entries, start, sat.atTime(const LocalTime(21, 30)), time).map((q) => q.date), [sat]);
+    expect(Schedule.due(entries, start, sat.atTime(const LocalTime(10, 0)), time, program), isEmpty);
+    expect(Schedule.due(entries, start, sat.atTime(const LocalTime(21, 30)), time, program).map((q) => q.date), [sat]);
   });
 
   test('nothing asked on a rest day when everything is answered', () {
@@ -73,7 +75,7 @@ void main() {
     final stage = Entry(sat, Kind.stage, null, 'Stagiu Perpelici');
     final entries = [answered(wed), answered(fri), stage];
     expect(pendingDays(entries, fri), isEmpty);
-    final question = Schedule.pending(entries, start, sat).single;
+    final question = Schedule.pending(entries, start, sat, program).single;
     expect(question.date, sat);
     expect(question.text(sat), contains('Stagiu Perpelici'));
   });
@@ -89,7 +91,7 @@ void main() {
 
   test('stage on a training day produces one question', () {
     final stage = Entry(fri, Kind.stage, null, 'Stagiu');
-    final questions = Schedule.pending([answered(wed), stage], start, fri);
+    final questions = Schedule.pending([answered(wed), stage], start, fri, program);
     expect(questions.single.title, 'Stagiu');
   });
 
@@ -100,7 +102,7 @@ void main() {
       Entry(mon, Kind.training, Status.absent, null),
     ];
     expect(pendingDays(entries, mon), isEmpty);
-    final stats = Schedule.stats(entries, start, mon);
+    final stats = Schedule.stats(entries, start, mon, program);
     expect(stats.present, 1);
     expect(stats.absent, 1);
     expect(stats.percent, 50);
@@ -115,7 +117,7 @@ void main() {
       Entry(sep.atDay(2), Kind.training, Status.present, null),
       Entry(sep.atDay(4), Kind.training, Status.absent, null),
     ];
-    final stats = Schedule.monthStats(entries, sep);
+    final stats = Schedule.monthStats(entries, sep, program);
     expect(stats.scheduled, 13);
     expect(stats.present, 1);
     expect(stats.percent, 50);
@@ -128,14 +130,14 @@ void main() {
       Entry(feb.atDay(14), Kind.stage, Status.present, 'Stagiu'), // Saturday
       Entry(feb.atDay(27), Kind.training, Status.notHeld, null), // Friday
     ];
-    expect(Schedule.monthStats(entries, feb).scheduled, 12);
+    expect(Schedule.monthStats(entries, feb, program).scheduled, 12);
   });
 
   test('days before the first recorded day are not counted', () {
     final entries = [Entry(LocalDate(2026, 2, 2), Kind.training, Status.present, null)];
-    expect(Schedule.monthStats(entries, const YearMonth(2026, 1)).scheduled, 0);
+    expect(Schedule.monthStats(entries, const YearMonth(2026, 1), program).scheduled, 0);
     // Mondays, Wednesdays and Fridays from 2 February to 31 December 2026.
-    expect(Schedule.yearStats(entries, 2026).scheduled, 143);
+    expect(Schedule.yearStats(entries, 2026, program).scheduled, 143);
   });
 
   test('Romanian count wording', () {
@@ -147,15 +149,15 @@ void main() {
   });
 
   test('next training skips rest days', () {
-    expect(Schedule.nextTraining([], fri), mon);
-    expect(Schedule.nextTraining([], wed), fri);
-    expect(Schedule.isTrainingDay(sat), isFalse);
+    expect(Schedule.nextTraining([], fri, program), mon);
+    expect(Schedule.nextTraining([], wed, program), fri);
+    expect(program.isTrainingDay(sat), isFalse);
   });
 
   test('next training skips days marked not held', () {
     final vacationMonday = Entry(mon, Kind.vacation, Status.notHeld, 'Vacanță');
     // Monday (the vacation day) is skipped, landing on Wednesday instead.
-    expect(Schedule.nextTraining([vacationMonday], fri), mon.plusDays(2));
+    expect(Schedule.nextTraining([vacationMonday], fri, program), mon.plusDays(2));
   });
 
   test('vacation days are never asked about, even later', () {
@@ -176,7 +178,7 @@ void main() {
       Entry(feb.atDay(4), Kind.vacation, Status.notHeld, 'Vacanță'),
       Entry(feb.atDay(6), Kind.vacation, Status.notHeld, 'Vacanță'),
     ];
-    final stats = Schedule.monthStats(entries, feb);
+    final stats = Schedule.monthStats(entries, feb, program);
     expect(stats.scheduled, 10); // 12 sessions minus the two vacation days
     expect(stats.present, 1);
 
@@ -196,19 +198,19 @@ void main() {
       event('Cină', '20:45', '22:00'),
       event('După', '21:00', '22:00'), // starts exactly when training ends
     ];
-    expect(Schedule.conflicts(events, mon).map((e) => e.title), ['Ședință', 'Cină']);
+    expect(Schedule.conflicts(events, mon, usual).map((e) => e.title), ['Ședință', 'Cină']);
   });
 
   test('event covering the whole training conflicts', () {
-    expect(Schedule.conflicts([event('Concert', '19:00', '23:00')], mon).length, 1);
+    expect(Schedule.conflicts([event('Concert', '19:00', '23:00')], mon, usual).length, 1);
   });
 
   test('calendar is checked only on plain unanswered training days', () {
-    expect(Schedule.checksCalendar([], mon), isTrue);
-    expect(Schedule.checksCalendar([], sat), isFalse);
-    expect(Schedule.checksCalendar([answered(mon)], mon), isFalse);
-    expect(Schedule.checksCalendar([Entry(mon, Kind.vacation, Status.notHeld, 'Vacanță')], mon), isFalse);
-    expect(Schedule.checksCalendar([Entry(mon, Kind.stage, null, 'Stagiu')], mon), isFalse);
+    expect(Schedule.checksCalendar([], mon, program), isTrue);
+    expect(Schedule.checksCalendar([], sat, program), isFalse);
+    expect(Schedule.checksCalendar([answered(mon)], mon, program), isFalse);
+    expect(Schedule.checksCalendar([Entry(mon, Kind.vacation, Status.notHeld, 'Vacanță')], mon, program), isFalse);
+    expect(Schedule.checksCalendar([Entry(mon, Kind.stage, null, 'Stagiu')], mon, program), isFalse);
   });
 
   test('conflict question wording', () {
@@ -220,6 +222,72 @@ void main() {
     );
     final trip = CalendarEvent('Deplasare', sun.atTime(const LocalTime(10, 0)), mon.atTime(const LocalTime(23, 0)));
     expect(Schedule.conflictQuestion([trip], mon), 'Ai „Deplasare”. Mai mergi la antrenament azi?');
+  });
+
+  group('a changed program', () {
+    const morning = Slot(LocalTime(9, 0), LocalTime(10, 30));
+    const late = Slot(LocalTime(20, 0), LocalTime(22, 0));
+    final tue = mon.plusDays(1);
+    final changed = program.withPeriod(mon, {DateTime.tuesday: morning, DateTime.thursday: late});
+
+    test('applies from its date and leaves the past alone', () {
+      expect(changed.slotOn(fri), usual);
+      expect(changed.slotOn(mon), isNull);
+      expect(changed.slotOn(tue), morning);
+      expect(Schedule.pending([], start, tue.plusDays(1), changed).map((q) => q.date), [wed, fri, tue]);
+      expect(Schedule.nextTraining([], fri, changed), tue);
+      expect(Schedule.monthStats([answered(wed)], const YearMonth(2026, 11), changed).scheduled, 8);
+      expect(Schedule.stats([answered(wed)], start, sun, changed).scheduled,
+          Schedule.stats([answered(wed)], start, sun, program).scheduled);
+    });
+
+    test('asks at the reminder time, or later when the training ends later', () {
+      const reminder = LocalTime(21, 0);
+      expect(Schedule.questionTimeOn(tue, reminder, changed), reminder);
+      expect(Schedule.questionTimeOn(thu.plusDays(7), reminder, changed), const LocalTime(22, 0));
+      expect(Schedule.questionTimeOn(sat.plusDays(7), reminder, changed), reminder);
+      final day = thu.plusDays(7);
+      List<LocalDate> due(int hour) =>
+          Schedule.due([], day, day.atTime(LocalTime(hour, 0)), reminder, changed).map((q) => q.date).toList();
+      expect(due(21), isEmpty);
+      expect(due(22), [day]);
+    });
+
+    test('the calendar check and the conflicts follow the hours of the day', () {
+      expect(Schedule.conflictCheckTime(morning), const LocalTime(8, 0));
+      expect(Schedule.conflictCheckTime(const Slot(LocalTime(0, 30), LocalTime(2, 0))), const LocalTime(0, 0));
+      final events = [event('Dimineața', '10:00', '11:00', tue), event('Seara', '20:00', '21:00', tue)];
+      expect(Schedule.conflicts(events, tue, morning).map((e) => e.title), ['Dimineața']);
+      expect(Schedule.checksCalendar([], mon, changed), isFalse);
+      expect(Schedule.checksCalendar([], tue, changed), isTrue);
+    });
+
+    test('the same date replaces the period, and going back removes it', () {
+      final again = changed.withPeriod(mon, {DateTime.saturday: morning});
+      expect(again.periods.length, 2);
+      expect(again.slotOn(sat.plusDays(7)), morning);
+      expect(again.withPeriod(mon, program.periods.first.days), program);
+      expect(program.withPeriod(mon, program.periods.first.days), program);
+      expect(changed.without(mon), program);
+    });
+
+    test('a later period stays when an earlier one is added', () {
+      final both = changed.withPeriod(wed, {DateTime.sunday: morning});
+      expect(both.periods.map((p) => p.from), [null, wed, mon]);
+      expect(both.slotOn(sun), morning);
+      expect(both.slotOn(tue), morning);
+    });
+
+    test('is described by hours', () {
+      expect(program.periods.first.describe(), 'L, Mi, V 20:00–21:00');
+      expect(changed.periods.last.describe(), 'Ma 09:00–10:30\nJ 20:00–22:00');
+    });
+
+    test('a period without days or with reversed hours is refused', () {
+      expect(() => program.withPeriod(mon, {}), throwsFormatException);
+      expect(() => program.withPeriod(mon, {1: const Slot(LocalTime(21, 0), LocalTime(21, 0))}), throwsFormatException);
+      expect(() => LocalTime.parse('24:00'), throwsFormatException);
+    });
   });
 
   // Extra checks for the Dart-only date helpers that replace java.time.

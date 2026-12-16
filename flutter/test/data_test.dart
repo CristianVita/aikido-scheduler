@@ -74,6 +74,36 @@ void main() {
       }
     });
 
+    test('the program is written only once changed, and reads back', () {
+      const morning = Slot(LocalTime(9, 0), LocalTime(10, 30));
+      final program = Program.standard.withPeriod(mon, {DateTime.tuesday: morning});
+      final backup = Backup(start, [answered(wed)], program);
+      final text = BackupCodec.encode(backup);
+      expect(text, contains('"program"'));
+      expect(BackupCodec.decode(text), backup);
+      expect(BackupCodec.encode(Backup(start, [answered(wed)])), isNot(contains('"program"')));
+    });
+
+    test('a broken program is rejected', () {
+      const usual = '{"from":null,"days":[{"day":1,"start":"20:00","end":"21:00"}]}';
+      for (final bad in [
+        '{}',
+        '[]',
+        '[{"from":"2026-11-09","days":[{"day":1,"start":"20:00","end":"21:00"}]}]',
+        '[$usual,$usual]',
+        '[{"from":null,"days":[]}]',
+        '[{"from":null,"days":[{"day":8,"start":"20:00","end":"21:00"}]}]',
+        '[{"from":null,"days":[{"day":1,"start":"21:00","end":"20:00"}]}]',
+        '[{"from":null,"days":[{"day":1,"start":"20:00","end":"25:00"}]}]',
+      ]) {
+        expect(
+          () => BackupCodec.decode('{"trackingStart":"2026-11-03","entries":[],"program":$bad}'),
+          throwsFormatException,
+          reason: bad,
+        );
+      }
+    });
+
     test('bundled history template is a valid backup', () {
       final backup = BackupCodec.decode(File('assets/history.json').readAsStringSync());
       expect(backup.entries, isEmpty);
@@ -171,6 +201,35 @@ void main() {
       await store.importBackup(text);
       expect(store.trackingStart, start);
       expect(BackupCodec.decode(store.exportBackup()), BackupCodec.decode(text));
+    });
+
+    test('the program is saved, exported, and replaced by a restore', () async {
+      const morning = Slot(LocalTime(9, 0), LocalTime(10, 30));
+      final changed = Program.standard.withPeriod(mon, {DateTime.tuesday: morning});
+      expect(store.program.value, Program.standard);
+      await store.setProgram(changed);
+      await store.reload();
+      expect(store.program.value, changed);
+      final text = store.exportBackup();
+
+      // A copy without a program, as the Kotlin app writes it, goes back to the usual one.
+      await store.importBackup('{"trackingStart":"2026-11-03","entries":[]}');
+      await store.reload();
+      expect(store.program.value, Program.standard);
+
+      await store.importBackup(text);
+      expect(store.program.value, changed);
+      await store.reload();
+      expect(store.program.value, changed);
+    });
+
+    test('removeEvent follows the program of that day', () async {
+      const morning = Slot(LocalTime(9, 0), LocalTime(10, 30));
+      await store.setProgram(Program.standard.withPeriod(sat, {DateTime.saturday: morning}));
+      await store.putEvent(sat, sat, Kind.stage, 'Stagiu');
+      await store.setStatus(sat, Status.present);
+      await store.removeEvent(sat);
+      expect(store.entries.value, [answered(sat)]);
     });
 
     test('a bad backup changes nothing', () async {

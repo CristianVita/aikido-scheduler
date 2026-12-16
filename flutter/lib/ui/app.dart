@@ -80,11 +80,13 @@ class _ShellState extends State<_Shell> {
     IsolateNameServer.registerPortWithName(_background.sendPort, storeChangedPort);
     _background.listen((_) => widget.app.store.reload());
     widget.app.store.entries.addListener(_dataChanged);
+    widget.app.store.program.addListener(_programChanged);
   }
 
   @override
   void dispose() {
     widget.app.store.entries.removeListener(_dataChanged);
+    widget.app.store.program.removeListener(_programChanged);
     IsolateNameServer.removePortNameMapping(storeChangedPort);
     _background.close();
     _lifecycle.dispose();
@@ -99,18 +101,25 @@ class _ShellState extends State<_Shell> {
 
   void _dataChanged() => widget.app.reminders.syncActive();
 
+  /// Other days or hours: the alarms move, and what is being shown may no longer apply.
+  Future<void> _programChanged() async {
+    await widget.app.reminders.schedule();
+    await widget.app.reminders.syncActive();
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.app.store;
     return Scaffold(
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([store.entries, store.backupStatus]),
+          listenable: Listenable.merge([store.entries, store.program, store.backupStatus]),
           builder: (context, _) => switch (_tab) {
             0 => HomeScreen(store: store, now: _now),
             1 => CalendarScreen(store: store, now: _now),
             _ => SettingsScreen(
                 store: store,
+                today: LocalDate.fromDateTime(_now),
                 files: widget.app.files,
                 reminders: widget.app.reminders,
                 autoBackup: widget.app.autoBackup,

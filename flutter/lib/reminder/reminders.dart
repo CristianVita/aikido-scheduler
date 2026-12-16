@@ -169,10 +169,12 @@ class PhoneReminders implements Reminders {
   @override
   Future<void> schedule() async {
     if (!Platform.isAndroid) return _plan();
+    // Arming the next alarm replaces one that is late, so what it had to show goes out now.
     final now = DateTime.now();
-    await _arm(_questionAlarm, nextOccurrence(now, store.reminderTime), onQuestionAlarm);
+    if (missedQuestion(now, store.reminderTime, store.program.value, store.askedOn)) await _showNext();
+    await _arm(_questionAlarm, nextQuestionTime(now, store.reminderTime, store.program.value), onQuestionAlarm);
     if (store.calendarCheck) {
-      await _arm(_conflictAlarm, nextConflictCheck(now), onConflictAlarm);
+      await _arm(_conflictAlarm, nextConflictCheck(now, store.program.value), onConflictAlarm);
     } else {
       await AndroidAlarmManager.cancel(_conflictAlarm);
     }
@@ -183,7 +185,8 @@ class PhoneReminders implements Reminders {
     if (!Platform.isAndroid) return _plan();
     final active = await _plugin.getActiveNotifications();
     if (active.any((n) => n.id == _questionId)) await _showNext();
-    if (!Schedule.checksCalendar(store.entries.value, LocalDate.fromDateTime(DateTime.now()))) {
+    if (!Schedule.checksCalendar(
+        store.entries.value, LocalDate.fromDateTime(DateTime.now()), store.program.value)) {
       await _plugin.cancel(id: _conflictId);
     }
   }
@@ -201,7 +204,9 @@ class PhoneReminders implements Reminders {
   /// Asks the oldest open question, or clears the notification when nothing is due.
   Future<void> _showNext() async {
     final now = DateTime.now();
-    final due = Schedule.due(store.entries.value, store.trackingStart, now, store.reminderTime);
+    await store.setAskedOn(lastQuestionDay(now, store.reminderTime, store.program.value));
+    final due = Schedule.due(
+        store.entries.value, store.trackingStart, now, store.reminderTime, store.program.value);
     if (due.isEmpty) return _plugin.cancel(id: _questionId);
     final question = due.first;
     final today = LocalDate.fromDateTime(now);
@@ -222,10 +227,12 @@ class PhoneReminders implements Reminders {
   Future<void> _checkConflicts() async {
     final now = DateTime.now();
     final today = LocalDate.fromDateTime(now);
+    final program = store.program.value;
+    final slot = program.slotOn(today);
     // A late alarm is useless once training has started.
-    if (!store.calendarCheck || !LocalTime.fromDateTime(now).isBefore(Schedule.trainingStart)) return;
-    if (!Schedule.checksCalendar(store.entries.value, today)) return;
-    final conflicts = Schedule.conflicts(await _events(today), today);
+    if (!store.calendarCheck || slot == null || !LocalTime.fromDateTime(now).isBefore(slot.start)) return;
+    if (!Schedule.checksCalendar(store.entries.value, today, program)) return;
+    final conflicts = Schedule.conflicts(await _events(today), today, slot);
     if (conflicts.isEmpty) return;
     final text = Schedule.conflictQuestion(conflicts, today);
     await _plugin.show(
@@ -237,20 +244,29 @@ class PhoneReminders implements Reminders {
     );
   }
 
+  static Future<void> _planning = Future.value();
+
+  /// One plan at a time: two changes in a row (a restored copy) must not mix their notifications.
+  Future<void> _plan() => _planning = _planning.then((_) => _planNow(), onError: (_) => _planNow());
+
   /// iOS: replaces every notification with those for the coming weeks, as things stand now.
-  Future<void> _plan() async {
+  Future<void> _planNow() async {
     await _plugin.cancelAll();
     final now = DateTime.now();
-    final questions = plannedQuestions(store.entries.value, store.trackingStart, now, store.reminderTime);
+    final program = store.program.value;
+    final questions =
+        plannedQuestions(store.entries.value, store.trackingStart, now, store.reminderTime, program);
     for (final (i, planned) in questions.indexed) {
       await _planOne(_plannedQuestionIds + i, planned, _questionCategory);
     }
     if (!store.calendarCheck) return;
-    final days = plannedCheckDays(store.entries.value, now);
+    final days = plannedCheckDays(store.entries.value, now, program);
     for (final (i, day) in days.indexed) {
-      final conflicts = Schedule.conflicts(await _events(day), day);
+      final slot = program.slotOn(day)!;
+      final conflicts = Schedule.conflicts(await _events(day), day, slot);
       if (conflicts.isEmpty) continue;
-      final planned = Planned(day.atTime(Schedule.conflictCheckTime), day, Schedule.conflictQuestion(conflicts, day));
+      final at = day.atTime(Schedule.conflictCheckTime(slot));
+      final planned = Planned(at, day, Schedule.conflictQuestion(conflicts, day));
       await _planOne(_plannedConflictIds + i, planned, _conflictCategory);
     }
   }

@@ -191,6 +191,33 @@ void main() {
     expect(store.trackingStart, LocalDate(2026, 11, 2));
   });
 
+  testWidgets('the program is changed from today, and the period can be removed', (tester) async {
+    await start(tester, DateTime(2026, 11, 4, 10));
+    await tap(tester, find.text('Setări'));
+    expect(find.text('L, Mi, V 20:00–21:00'), findsOneWidget);
+
+    await tap(tester, find.text('Schimbă programul'));
+    for (final day in [1, 3, 5]) {
+      await tap(tester, find.byKey(ValueKey('day-$day')));
+    }
+    expect(find.text('Alege cel puțin o zi.'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Salvează')).onPressed, isNull);
+    await tap(tester, find.byKey(const ValueKey('day-2')));
+    await tap(tester, find.text('Salvează'));
+    expect(store.program.value.periods.length, 2);
+    expect(store.program.value.slotOn(LocalDate(2026, 11, 10)), const Slot(LocalTime(20, 0), LocalTime(21, 0)));
+    expect(store.program.value.slotOn(LocalDate(2026, 11, 9)), isNull);
+    // Monday was before the change, so it is still asked about.
+    expect(store.program.value.isTrainingDay(LocalDate(2026, 11, 2)), isTrue);
+    expect(reminders.scheduled, 1);
+
+    await tester.ensureVisible(find.byTooltip('Șterge perioada'));
+    await tap(tester, find.byTooltip('Șterge perioada'));
+    await tap(tester, find.text('Șterge'));
+    expect(store.program.value, Program.standard);
+    expect(reminders.scheduled, 2);
+  });
+
   testWidgets('the calendar check turns on only with permission', (tester) async {
     await start(tester, DateTime(2026, 11, 4, 10));
     await tap(tester, find.text('Setări'));

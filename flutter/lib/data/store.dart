@@ -1,5 +1,7 @@
 // Port of the Kotlin app's data/Store.kt: same database schema (tables `entries` and `meta`), same
 // stored values, same rules for what each change does to the rows.
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
@@ -16,8 +18,8 @@ class BackupStatus {
   const BackupStatus(this.uri, this.lastSuccess, this.failed);
 }
 
-/// Single store shared by the whole app. [entries] and [backupStatus] notify listeners on every
-/// change, so the UI redraws as soon as an answer is saved.
+/// Single store shared by the whole app. [entries], [program] and [backupStatus] notify listeners on
+/// every change, so the UI redraws as soon as an answer is saved.
 ///
 /// Meta values are cached in memory, so the settings read synchronously; every write is async.
 class Store {
@@ -27,16 +29,20 @@ class Store {
   static const _keyBackupLast = 'backup_last';
   static const _keyBackupFailed = 'backup_failed';
   static const _keyCalendarCheck = 'calendar_check';
+  static const _keyProgram = 'program';
+  static const _keyAskedOn = 'asked_on';
   static const defaultReminderTime = LocalTime(21, 0);
 
   final Database _db;
   final Map<String, String> _meta;
   final ValueNotifier<List<Entry>> entries;
   final ValueNotifier<BackupStatus> backupStatus;
+  final ValueNotifier<Program> program;
 
   Store._(this._db, this._meta, List<Entry> initial)
       : entries = ValueNotifier(initial),
-        backupStatus = ValueNotifier(const BackupStatus(null, null, false)) {
+        backupStatus = ValueNotifier(const BackupStatus(null, null, false)),
+        program = ValueNotifier(_readProgram(_meta)) {
     backupStatus.value = _readBackupStatus();
   }
 
@@ -93,6 +99,7 @@ class Store {
     _meta
       ..clear()
       ..addAll(await _readMeta(_db));
+    program.value = _readProgram(_meta);
     await _refresh();
     backupStatus.value = _readBackupStatus();
   }
@@ -110,6 +117,24 @@ class Store {
   bool get calendarCheck => _meta[_keyCalendarCheck] == '1';
 
   Future<void> setCalendarCheck(bool value) => _setMeta(_keyCalendarCheck, value ? '1' : '0');
+
+  Future<void> setProgram(Program value) async {
+    await _setMeta(_keyProgram, jsonEncode(BackupCodec.programToJson(value)));
+    program.value = value;
+  }
+
+  static Program _readProgram(Map<String, String> meta) {
+    final text = meta[_keyProgram];
+    return text == null ? Program.standard : BackupCodec.programFromJson(jsonDecode(text));
+  }
+
+  /// The day whose question moment was last handled by a notification. Not part of the backup.
+  LocalDate? get askedOn {
+    final text = _meta[_keyAskedOn];
+    return text == null ? null : LocalDate.parse(text);
+  }
+
+  Future<void> setAskedOn(LocalDate value) => _setMeta(_keyAskedOn, value.toString());
 
   /// Records or clears the answer for a day. A plain training row with no answer is removed.
   Future<void> setStatus(LocalDate date, Status? status) async {
@@ -137,7 +162,7 @@ class Store {
   Future<void> removeEvent(LocalDate date) async {
     final current = _entry(date);
     if (current == null) return;
-    if (current.status != null && Schedule.isTrainingDay(date)) {
+    if (current.status != null && program.value.isTrainingDay(date)) {
       await _insert(_db, Entry(date, Kind.training, current.status, null));
     } else {
       await _delete(_db, date);
@@ -177,17 +202,21 @@ class Store {
     await _refresh();
   }
 
-  String exportBackup() => BackupCodec.encode(Backup(trackingStart, entries.value));
+  String exportBackup() => BackupCodec.encode(Backup(trackingStart, entries.value, program.value));
 
-  /// Replaces every entry and the tracking start with the backup's. Throws, changing nothing, if
+  /// Replaces every entry, the tracking start and the program with the backup's. Throws, changing nothing, if
   /// [text] is not a valid backup.
   Future<void> importBackup(String text) async {
     final backup = BackupCodec.decode(text);
     await _db.transaction((txn) async {
       await txn.delete('entries');
+      await txn.delete('meta', where: 'key = ?', whereArgs: [_keyProgram]);
       await _writeBackup(txn, backup);
     });
-    _meta[_keyTrackingStart] = backup.trackingStart.toString();
+    _meta
+      ..clear()
+      ..addAll(await _readMeta(_db));
+    program.value = backup.program;
     await _refresh();
   }
 
@@ -251,6 +280,13 @@ class Store {
       {'key': _keyTrackingStart, 'value': backup.trackingStart.toString()},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    if (backup.program != Program.standard) {
+      await db.insert(
+        'meta',
+        {'key': _keyProgram, 'value': jsonEncode(BackupCodec.programToJson(backup.program))},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
   }
 
   static Future<void> _insert(DatabaseExecutor db, Entry entry) => db.insert(
