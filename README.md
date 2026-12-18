@@ -1,4 +1,4 @@
-# Antrenamente Aikido — Aikido Training Tracker
+# Training Tracker
 
 *English · [Română](README.ro.md)*
 
@@ -97,7 +97,7 @@ Requires Android 8.0 or newer.
 Without Google Play, new versions don't arrive on their own. To get them automatically, you can use [Obtainium](https://github.com/ImranR98/Obtainium), a free app that tracks releases published on GitHub:
 
 1. Install Obtainium, from the **Releases** section of its GitHub page or from F-Droid.
-2. In Obtainium, tap **Add App** and enter this repo's link: `https://github.com/CristianVita/aikido-scheduler`.
+2. In Obtainium, tap **Add App** and enter this repo's link: `https://github.com/CristianVita/training-tracker`.
 3. If the app is already installed, Obtainium recognizes it and just tracks it; otherwise, it installs it.
 
 From then on, when a new version comes out, you get a notification and install it with a single tap. Your data stays untouched.
