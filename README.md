@@ -4,7 +4,24 @@
 
 An Android app that tracks attendance at Aikido training, instead of a manually filled-in spreadsheet. On every training evening, the phone asks whether you went, and the answer is saved in a calendar with statistics.
 
+The idea behind it, whatever the sport: **remind you proactively and keep a calendar log**, so staying organized takes less effort. Aikido on Monday, Wednesday and Friday is the current setup.
+
 Built with the help of AI (Claude), from the author's requirements.
+
+## Two versions
+
+| | Android (stable) | New version (testing) |
+|---|---|---|
+| Phones | Android | Android and iPhone |
+| Code | this branch, Kotlin | [`flutter` branch](https://github.com/CristianVita/aikido-scheduler/tree/flutter/flutter), Flutter |
+| Download | the release marked **Latest** | iPhone only: [test release](https://github.com/CristianVita/aikido-scheduler/releases/tag/ios-test-3); no Android download yet |
+
+This page describes the stable Android app. The new version also lets you:
+
+- **choose your own training days and hours**, starting from a date you pick, without rewriting the past;
+- answer "Are you still going?" inside the app too, not only from the notification.
+
+**iPhone:** install it for free with SideStore, following the [step by step guide](https://github.com/CristianVita/aikido-scheduler/blob/flutter/flutter/IOS.ro.md) (in Romanian). It hasn't been tried on a real iPhone yet, and there is no automatic backup there.
 
 ## What it does
 
@@ -85,7 +102,7 @@ A backup doesn't save the question time, only the attendance data.
 
 The app isn't on Google Play. It's installed from the APK file, downloaded from this repo's **Releases** section:
 
-1. Download the `.apk` file from the latest published release.
+1. Download the `.apk` file from the release marked **Latest**.
 2. Open it on your phone. If a warning about "unknown sources" appears, allow the install.
 3. On first launch, allow notifications, otherwise the daily question can't appear.
 4. Recommended: exclude the app from the phone's battery optimization, so notifications and the automatic backup aren't blocked.

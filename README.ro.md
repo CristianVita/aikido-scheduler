@@ -4,7 +4,24 @@
 
 Aplicație Android care ține evidența prezenței la antrenamentele de aikido, în loc de un tabel Excel completat manual. În fiecare seară de antrenament, telefonul te întreabă dacă ai fost, iar răspunsul rămâne salvat într-un calendar cu statistici.
 
+Ideea din spate, indiferent de sport: **să-ți amintească ea, proactiv, și să țină evidența în calendar**, ca să te organizezi mai ușor. Aikido luni, miercuri și vineri e configurația actuală.
+
 Scrisă cu ajutorul AI (Claude), pornind de la cerințele autorului.
+
+## Două versiuni
+
+| | Android (stabilă) | Versiunea nouă (în teste) |
+|---|---|---|
+| Telefoane | Android | Android și iPhone |
+| Cod | acest branch, Kotlin | [branch-ul `flutter`](https://github.com/CristianVita/aikido-scheduler/tree/flutter/flutter), Flutter |
+| Descărcare | release-ul marcat **Latest** | doar iPhone: [release de test](https://github.com/CristianVita/aikido-scheduler/releases/tag/ios-test-3); pentru Android încă nu |
+
+Pagina asta descrie aplicația Android stabilă. În versiunea nouă poți în plus:
+
+- **să-ți alegi zilele și orele de antrenament**, de la o dată aleasă de tine, fără să se rescrie trecutul;
+- să răspunzi la „Mai mergi la antrenament?” și din aplicație, nu doar din notificare.
+
+**iPhone:** se instalează gratuit cu SideStore, după [ghidul pas cu pas](https://github.com/CristianVita/aikido-scheduler/blob/flutter/flutter/IOS.ro.md). N-a fost încă încercată pe un iPhone real și nu are copie automată.
 
 ## Ce face
 
@@ -85,7 +102,7 @@ O copie nu salvează ora întrebării, doar datele de prezență.
 
 Aplicația nu e pe Google Play. Se instalează din fișierul APK, descărcat din secțiunea **Releases** a acestui repo:
 
-1. Descarcă fișierul `.apk` de la ultima versiune publicată.
+1. Descarcă fișierul `.apk` de la release-ul marcat **Latest**.
 2. Deschide-l pe telefon. Dacă apare un avertisment despre „surse necunoscute”, permite instalarea.
 3. La prima pornire, permite notificările, altfel întrebarea zilnică nu poate apărea.
 4. Recomandat: scoate aplicația de la optimizarea bateriei telefonului, ca notificările și copia automată să nu fie blocate.
