@@ -1,4 +1,4 @@
-# Antrenamente Aikido — Aikido Training Tracker
+# Training Tracker
 
 *English · [Română](README.ro.md)*
 
@@ -13,15 +13,15 @@ Built with the help of AI (Claude), from the author's requirements.
 | | Android (stable) | New version (testing) |
 |---|---|---|
 | Phones | Android | Android and iPhone |
-| Code | this branch, Kotlin | [`flutter` branch](https://github.com/CristianVita/aikido-scheduler/tree/flutter/flutter), Flutter |
-| Download | the release marked **Latest** | iPhone only: [test release](https://github.com/CristianVita/aikido-scheduler/releases/tag/ios-test-3); no Android download yet |
+| Code | this branch, Kotlin | [`flutter` branch](https://github.com/CristianVita/training-tracker/tree/flutter/flutter), Flutter |
+| Download | the release marked **Latest** | iPhone only: [test release](https://github.com/CristianVita/training-tracker/releases/tag/ios-test-3); no Android download yet |
 
 This page describes the stable Android app. The new version also lets you:
 
 - **choose your own training days and hours**, starting from a date you pick, without rewriting the past;
 - answer "Are you still going?" inside the app too, not only from the notification.
 
-**iPhone:** install it for free with SideStore, following the [step by step guide](https://github.com/CristianVita/aikido-scheduler/blob/flutter/flutter/IOS.ro.md) (in Romanian). It hasn't been tried on a real iPhone yet, and there is no automatic backup there.
+**iPhone:** install it for free with SideStore, following the [step by step guide](https://github.com/CristianVita/training-tracker/blob/flutter/flutter/IOS.ro.md) (in Romanian). It hasn't been tried on a real iPhone yet, and there is no automatic backup there.
 
 ## What it does
 
@@ -114,7 +114,7 @@ Requires Android 8.0 or newer.
 Without Google Play, new versions don't arrive on their own. To get them automatically, you can use [Obtainium](https://github.com/ImranR98/Obtainium), a free app that tracks releases published on GitHub:
 
 1. Install Obtainium, from the **Releases** section of its GitHub page or from F-Droid.
-2. In Obtainium, tap **Add App** and enter this repo's link: `https://github.com/CristianVita/aikido-scheduler`.
+2. In Obtainium, tap **Add App** and enter this repo's link: `https://github.com/CristianVita/training-tracker`.
 3. If the app is already installed, Obtainium recognizes it and just tracks it; otherwise, it installs it.
 
 From then on, when a new version comes out, you get a notification and install it with a single tap. Your data stays untouched.

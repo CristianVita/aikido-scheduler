@@ -12,7 +12,7 @@ Antrenamente Aikido does not collect, store on any server, or share any personal
 - **Calendar.** When the calendar check is on, the app reads the events on the phone's calendars (Google Calendar included) for training days, only to find events that clash with training. Events are read on the device and are never stored, copied into backups or sent anywhere.
 - **Deleting your data.** Uninstalling the app removes all of its data from your phone. Backup files you saved yourself stay where you put them.
 
-Questions: open an issue at https://github.com/CristianVita/aikido-scheduler/issues
+Questions: open an issue at https://github.com/CristianVita/training-tracker/issues
 
 ---
 
@@ -30,4 +30,4 @@ Antrenamente Aikido nu colectează, nu trimite pe niciun server și nu împarte 
 - **Calendar.** Cu verificarea pornită, aplicația citește evenimentele din calendarele telefonului (inclusiv Google Calendar) în zilele de antrenament, doar ca să găsească evenimente care se suprapun cu antrenamentul. Evenimentele sunt citite pe telefon și nu sunt salvate, puse în copii de siguranță sau trimise nicăieri.
 - **Ștergerea datelor.** Dezinstalarea aplicației șterge toate datele ei de pe telefon. Copiile salvate de tine rămân unde le-ai pus.
 
-Întrebări: deschide un issue la https://github.com/CristianVita/aikido-scheduler/issues
+Întrebări: deschide un issue la https://github.com/CristianVita/training-tracker/issues
